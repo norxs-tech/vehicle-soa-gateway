@@ -3,6 +3,10 @@
 All notable changes are listed here. The versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.2] - 2026-12-22
+
+- License: compiling and running the software for evaluation is permitted.
+
 ## [2.1.1] - 2026-12-22
 
 - Documents and comments revised, drawing of the structure added. The behaviour is unchanged.

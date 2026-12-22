@@ -1,4 +1,4 @@
-# Verification Report: norxs SOA Gateway v2.1.1
+# Verification Report: norxs SOA Gateway v2.1.2
 
 **norxs Technology LLC**
 

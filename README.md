@@ -9,7 +9,7 @@ A reference implementation by [norxs Technology LLC](https://www.norxs.com/).
 
 | | |
 |---|---|
-| **Version** | 2.1.1 · [Releases](https://github.com/norxs-tech/autosar-soa-gateway/releases) · [Changes](CHANGELOG.md) |
+| **Version** | 2.1.2 · [Releases](https://github.com/norxs-tech/autosar-soa-gateway/releases) · [Changes](CHANGELOG.md) |
 | **Language** | C++14, AUTOSAR C++14 guidelines |
 | **Target** | NXP S32G: Cortex-A53 with QNX or Linux; `IpcBridge` also on the Cortex-M7 |
 | **Designed for** | ISO 26262 (ASIL D), ISO/SAE 21434, UN R155 |
@@ -140,7 +140,7 @@ of its origin. To check a download:
 
 ```bash
 sha256sum --check SHA256SUMS
-gh attestation verify autosar-soa-gateway-2.1.1.tar.gz --repo norxs-tech/autosar-soa-gateway
+gh attestation verify autosar-soa-gateway-2.1.2.tar.gz --repo norxs-tech/autosar-soa-gateway
 ```
 
 ## Support and security
@@ -155,8 +155,8 @@ gh attestation verify autosar-soa-gateway-2.1.1.tar.gz --repo norxs-tech/autosar
 
 ## License
 
-[norxs Reference Implementation License v1.0](LICENSE). The source can be read and evaluated;
-use in a product requires a [commercial license](https://www.norxs.com/licensing).
+[norxs Reference Implementation License v1.0](LICENSE). The source can be read, compiled and
+run for evaluation; use in a product requires a [commercial license](https://www.norxs.com/licensing).
 
 norxs supplies the license together with the work that a vehicle programme needs:
 ISO 26262 analyses (FMEA, FTA, DFA), ISO/SAE 21434 and UN R155 work products, ASPICE process

@@ -1,6 +1,6 @@
 # SOA Gateway: Architecture
 
-**Version:** 2.1.1, 2026-12-22 \
+**Version:** 2.1.2, 2026-12-22 \
 **Scope:** design of the modules in `include/` and `src/`, and the interfaces that an integrator completes
 
 ## Contents
