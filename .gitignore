@@ -1,0 +1,38 @@
+# Build directories
+build/
+build-*/
+out/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+_deps/
+
+# Objects and binaries
+*.o
+*.a
+*.so
+*.elf
+*.hex
+*.bin
+*.map
+*.su
+
+# Coverage
+*.gcno
+*.gcda
+*.gcov
+coverage*/
+
+# Editors and systems
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc

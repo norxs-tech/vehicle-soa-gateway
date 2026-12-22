@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: LicenseRef-norxs-RI-1.0
+# (c) 2026 norxs Technology LLC. All rights reserved.
+#
+# A tag vX.Y.Z on a commit of main that has passed CI becomes a release: source archive, bill of
+# materials, checksums, and an attestation of their origin.
+
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    name: Source archive, bill of materials, attestation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag, project version and change log agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qE "VERSION +${version//./\\.}( |\$)" CMakeLists.txt
+          grep -qF "## [${version}]" CHANGELOG.md
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: CI has passed for this commit
+        run: |
+          result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+                     --commit "$(git rev-parse HEAD)" --json conclusion --jq '.[0].conclusion')
+          echo "CI: ${result:-no run}"
+          test "$result" = success
+
+      - name: Archive, bill of materials, checksums
+        run: |
+          name="${GITHUB_REPOSITORY#*/}-${GITHUB_REF_NAME#v}"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          mkdir dist
+          git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
+          cp sbom/*.spdx.json "dist/$name.spdx.json"
+          (cd dist && sha256sum "$name.tar.gz" "$name.spdx.json" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Attest the origin
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.spdx.json
+
+      - name: Attest the bill of materials
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ env.NAME }}.tar.gz
+          sbom-path: dist/${{ env.NAME }}.spdx.json
+
+      - name: Publish
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v head="## [$version]" 'index($0, "## [") == 1 { on = (index($0, head) == 1); next }
+                                       on && $0 != "---"' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Verify the files"
+            echo
+            echo '```bash'
+            echo "sha256sum --check SHA256SUMS"
+            echo "gh attestation verify $NAME.tar.gz --repo $GITHUB_REPOSITORY"
+            echo '```'
+          } >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "${GITHUB_REPOSITORY#*/} $version" --notes-file notes.md
