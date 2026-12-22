@@ -19,13 +19,14 @@ jobs:
   static-analysis:
     name: Static Analysis (cppcheck)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install cppcheck
-        run: sudo apt-get update && sudo apt-get install -y cppcheck
+        run: .github/apt-install.sh cppcheck
 
       - name: Run cppcheck (any finding fails the job)
         run: |
@@ -46,15 +47,14 @@ jobs:
   build-and-test-gcc:
     name: Unit Tests (GCC, coverage gate)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++ cmake ninja-build libgtest-dev gcovr
+        run: .github/apt-install.sh g++ cmake ninja-build libgtest-dev gcovr
 
       - name: Configure (tests + coverage)
         run: |
@@ -101,15 +101,14 @@ jobs:
   build-and-test-clang:
     name: Unit Tests (Clang, ASan + UBSan)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build libgtest-dev
+        run: .github/apt-install.sh clang cmake ninja-build libgtest-dev
 
       - name: Configure
         run: |
@@ -135,15 +134,14 @@ jobs:
   fuzzing:
     name: Fuzzing (libFuzzer, 120 s)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build clang-18 libclang-rt-18-dev
+        run: .github/apt-install.sh --no-install-recommends cmake ninja-build clang-18 libclang-rt-18-dev
 
       - name: Fuzz the safety path
         env:
@@ -160,15 +158,14 @@ jobs:
   build-m7:
     name: IPC Module for Cortex-M7 (arm-none-eabi)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the cross toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+        run: .github/apt-install.sh cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
 
       - name: Build
         run: |
@@ -187,6 +184,7 @@ jobs:
   compliance-scan:
     name: AUTOSAR Compliance Pattern Scan
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -259,6 +257,7 @@ jobs:
   supply-chain:
     name: Supply Chain (SBOM · NOTICE · SECURITY)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout

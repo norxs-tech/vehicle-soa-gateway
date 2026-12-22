@@ -6,6 +6,7 @@ All notable changes are listed here. The versions follow
 ## [2.1.2] - 2026-12-22
 
 - License: compiling and running the software for evaluation is permitted.
+- CI: time limit for every job; the installation of packages is repeated when a mirror stalls.
 
 ## [2.1.1] - 2026-12-22
 
