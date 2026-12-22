@@ -1,4 +1,4 @@
-# Verification Report — norxs SOA Gateway v2.1.0
+# Verification Report: norxs SOA Gateway v2.1.1
 
 **norxs Technology LLC**
 
@@ -8,8 +8,6 @@
 | Source under test | `include/` (9 headers) and `src/` (8 translation units) |
 | Build configuration | GCC, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -fno-exceptions -fno-rtti`, C++14, host build |
 | Test framework | GoogleTest |
-
----
 
 ## 1. Unit Test Results
 
@@ -91,5 +89,4 @@ gcovr --root . --filter 'src/' --filter 'include/' \
       --exclude-unreachable-branches --print-summary build
 ```
 
----
-*© 2026 norxs Technology LLC.*
+(c) 2026 norxs Technology LLC

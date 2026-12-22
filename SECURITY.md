@@ -5,26 +5,21 @@
 Framework (CSF) 2.0**. This document defines how to report vulnerabilities in
 this repository and what you can expect from us.
 
----
-
 ## Supported Versions
 
 | Version | Supported |
 |---------|-----------|
-| 2.0.x   | Active security maintenance |
-| < 2.0   | Not supported, contains known defects (see `CHANGELOG.md`) |
-
----
+| 2.1.x   | Yes |
+| < 2.1   | No, please update |
 
 ## Reporting a Vulnerability
 
-**Please do NOT open a public GitHub issue for security vulnerabilities.**
+Please do not open a public issue for a vulnerability.
 
 Report privately through one of these channels:
 
-1. **Email:** `security@norxs.com` — use subject prefix `[SECURITY]`
-2. **GitHub:** *Security* tab → *Report a vulnerability*, where the repository
-   shows this button
+1. **Email:** `security@norxs.com`, use subject prefix `[SECURITY]`
+2. **GitHub:** *Security* tab → *Report a vulnerability*
 
 ### What to include
 
@@ -49,8 +44,6 @@ We follow ISO/IEC 29147 (vulnerability disclosure) and ISO/IEC 30111
 (vulnerability handling) practices. We will not pursue legal action against
 good-faith security research conducted within this policy's scope.
 
----
-
 ## Scope
 
 In scope:
@@ -59,18 +52,15 @@ In scope:
 - Documentation that could lead to insecure deployment if followed
 
 Out of scope:
-- Vulnerabilities in third-party dependencies (report upstream; see `NOTICE`
-  and `sbom/` — we still appreciate a heads-up so we can track them)
+- Vulnerabilities in third-party dependencies (please report them to the
+  project concerned; `NOTICE` and `sbom/` list them)
 - Issues requiring physical access to a debug port already considered in the
-  threat model (see `docs/architecture.md` §8)
+  threat model (section 8 of `docs/architecture.md`)
 - Denial of service against the public GitHub repository itself
-
----
 
 ## Security Design Context
 
-This reference implementation enforces a defense-in-depth posture documented in
-`docs/architecture.md` §8 (Cybersecurity Architecture):
+The measures are described in section 8 of `docs/architecture.md`:
 
 - **UN R155 / ISO/SAE 21434** threat-model-driven controls:
   default-deny access control (`IamSecurityController`), per-source token-bucket
@@ -80,10 +70,7 @@ This reference implementation enforces a defense-in-depth posture documented in
 - **Fail-secure defaults:** authorization table exhaustion and rate-limiter
   table exhaustion both deny, never allow
 
-Known limitations of the *reference* configuration (vs. a production
-engagement) are listed in `docs/compliance/openchain-iso18974.md` §Known Gaps.
-
----
+Known limitations are listed in `docs/compliance/openchain-iso18974.md`.
 
 ## Known Vulnerabilities Process (ISO/IEC 18974, 4.1.5 and 4.3.2)
 
@@ -93,13 +80,9 @@ engagement) are listed in `docs/compliance/openchain-iso18974.md` §Known Gaps.
 - Confirmed vulnerabilities affecting released versions are communicated via
   GitHub Security Advisories on this repository and noted in `CHANGELOG.md`.
 
----
-
 ## PGP / Encrypted Reports
 
 If you require encrypted communication, request our current PGP key via
 `security@norxs.com` before sending sensitive details.
 
----
-
-*© 2026 norxs Technology LLC · Wyoming, US · https://norxs.com*
+(c) 2026 norxs Technology LLC

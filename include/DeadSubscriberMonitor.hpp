@@ -24,7 +24,7 @@
  * @standards   AUTOSAR C++14, POSIX, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -55,11 +55,11 @@ static constexpr std::uint32_t kMonitorPeriodMs     = 200U;  ///< Monitor scan p
 enum class SubscriberHealth : std::uint8_t {
     kAlive    = 0U,
     kWarning  = 1U, ///< One missed heartbeat interval
-    kDead     = 2U  ///< Exceeded kDeadTimeoutMs — evict
+    kDead     = 2U  ///< Exceeded kDeadTimeoutMs: evict
 };
 
 // ---------------------------------------------------------------------------
-// On-death callback (plain function pointer — no heap)
+// On-death callback (plain function pointer, no heap)
 // Parameters: serviceId, eventId of the dead subscriber
 // ---------------------------------------------------------------------------
 

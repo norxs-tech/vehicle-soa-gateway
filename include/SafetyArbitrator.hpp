@@ -50,7 +50,7 @@
  *              │                     │ RequestMinimumState()                │
  *              └─────────────────────┴──────────────────────────────────────┘
  *
- *              Physical envelope invariants (ROM constants — never runtime-writable):
+ *              Physical envelope invariants (ROM constants, never runtime-writable):
  *                - kMaxSteeringAngleDeg   = 540.0f  (±3 full turns, EPS hard limit)
  *                - kMaxFrictionCoeff      = 1.05f   (dry asphalt upper bound)
  *                - kMinFrictionCoeff      = 0.10f   (black ice lower bound)
@@ -64,7 +64,7 @@
  * @standards   AUTOSAR C++14, ISO 26262 Part 3/4/6, SOTIF ISO 21448, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -82,7 +82,7 @@ namespace soa {
 
 // ============================================================================
 // Physical Envelope Limits
-// Declared constexpr — the values cannot be changed at run time.
+// Declared constexpr, the values cannot be changed at run time.
 // ============================================================================
 
 static constexpr float    kMaxSteeringAngleDeg      = 540.0F;  ///< EPS hard stop
@@ -124,28 +124,28 @@ static constexpr std::uint8_t kNumSensorDomains = 7U; ///< All valid domains
 enum class SensorHealth : std::uint8_t {
     kNominal    = 0U, ///< All signals within spec
     kDegraded   = 1U, ///< Intermittent loss / reduced quality
-    kFailed     = 2U, ///< Hard fault — no valid signal
+    kFailed     = 2U, ///< Hard fault, no valid signal
     kUnknown    = 3U  ///< Not yet initialised or timed out
 };
 
 // ============================================================================
 // System-level Safe State (the arbitrator's output)
-// Ordered by severity — higher numeric value = more severe restriction.
+// Ordered by severity: higher numeric value = more severe restriction.
 // ============================================================================
 
 enum class SafeState : std::uint8_t {
-    kFullOperation          = 0U, ///< All sensors nominal — full ADAS active
-    kRadarCameraFallback    = 1U, ///< LiDAR lost — Radar+Camera braking profile
-    kLidarCameraFallback    = 2U, ///< Radar lost — LiDAR+Camera braking profile
-    kLidarRadarFallback     = 3U, ///< Camera lost — speed cap 30 kph
-    kDeadReckoningMode      = 4U, ///< GNSS lost — IMU dead reckoning, speed cap
-    kReducedDynamics        = 5U, ///< IMU lost — no lane change, reduced envelope
-    kMinimalRiskCondition   = 6U, ///< Multi-sensor loss — pull over within 10s
-    kEmergencyStop          = 7U  ///< Integrity violation — immediate stop, latched
+    kFullOperation          = 0U, ///< All sensors nominal: full ADAS active
+    kRadarCameraFallback    = 1U, ///< LiDAR lost: Radar+Camera braking profile
+    kLidarCameraFallback    = 2U, ///< Radar lost: LiDAR+Camera braking profile
+    kLidarRadarFallback     = 3U, ///< Camera lost: speed cap 30 kph
+    kDeadReckoningMode      = 4U, ///< GNSS lost: IMU dead reckoning, speed cap
+    kReducedDynamics        = 5U, ///< IMU lost, no lane change, reduced envelope
+    kMinimalRiskCondition   = 6U, ///< Multi-sensor loss: pull over within 10s
+    kEmergencyStop          = 7U  ///< Integrity violation: immediate stop, latched
 };
 
 // ============================================================================
-// Fault Event — sourced from SOME/IP sensor-health events
+// Fault Event: sourced from SOME/IP sensor-health events
 // ============================================================================
 
 struct SensorFaultEvent {
@@ -160,7 +160,7 @@ static_assert(sizeof(SensorFaultEvent) == 16U,
               "SensorFaultEvent must be 16 bytes (IPC-aligned)");
 
 // ============================================================================
-// Safe State Command — written to IPC SRAM for the M7 supervisor
+// Safe State Command: written to IPC SRAM for the M7 supervisor
 // ============================================================================
 
 struct SafeStateCommand {
@@ -214,7 +214,7 @@ struct SafeStateTransition {
 static constexpr std::uint8_t kMaxTransitionLog = 32U;
 
 // ============================================================================
-// Listener callback — invoked after every state transition
+// Listener callback: invoked after every state transition
 // ============================================================================
 
 using SafeStateListener = void (*)(SafeStateCommand const&);
@@ -256,8 +256,7 @@ public:
 
     /**
      * @brief  Ingest a sensor fault event from the SOME/IP pipeline.
-     *         This is the primary ingestion point — attach this method's
-     *         wrapper as a SoaServiceManager EventHandler.
+     *         Attach its wrapper as an EventHandler of SoaServiceManager.
      *         Lock-free: updates only atomic fields in DomainState.
      *
      * @param  fault  Decoded fault event from the Orin AI domain.
@@ -334,7 +333,7 @@ public:
     VoidResult Arbitrate() noexcept;
 
     // -------------------------------------------------------------------------
-    // Direct fault injection (for fault injection testing — ASIL-D requirement)
+    // Direct fault injection (for fault injection testing, ASIL D requirement)
     // -------------------------------------------------------------------------
 
     /**
@@ -431,7 +430,7 @@ private:
 
     /**
      * @brief  Run the Degradation Matrix against the current domain states.
-     *         Pure function — reads only atomic state, writes nothing.
+     *         Pure function: reads only atomic state, writes nothing.
      * @return The required SafeState derived from the current fault pattern.
      */
     SafeState ComputeRequiredState() const noexcept;

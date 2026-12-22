@@ -2,14 +2,14 @@
 /**
  * =====================================================================================
  * @file        test_safety_arbitrator.cpp
- * @brief       Unit test suite for SafetyArbitrator — state machine and IPC commands.
+ * @brief       Unit test suite for SafetyArbitrator: state machine and IPC commands.
  *
  *              Test categories:
  *                T1  Lifecycle (Init, double-Init, null IPC)
  *                T2  Physical envelope invariant validators
  *                T3  Sensor fault ingestion (IngestFault, RecordHeartbeat)
- *                T4  Degradation matrix — single-domain faults
- *                T5  Degradation matrix — multi-domain fault combinations
+ *                T4  Degradation matrix: single-domain faults
+ *                T5  Degradation matrix: multi-domain fault combinations
  *                T6  Emergency stop after an integrity violation, latched
  *                T7  Heartbeat timeout → auto-promote to kFailed
  *                T8  SoaEvent decoding (IngestSoaEvent)
@@ -25,7 +25,7 @@
  * @standards   AUTOSAR C++14, ISO 26262, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -45,7 +45,7 @@ using namespace norxs::soa;
 // Test Fixtures & Helpers
 // ============================================================================
 
-/// Shared SRAM simulation — aligned to 64-byte cache line
+/// Shared SRAM simulation: aligned to 64-byte cache line
 alignas(64) static std::array<std::uint8_t, sizeof(IpcRingBuffer)> g_sramBuf{};
 
 static IpcRingBuffer* SramPtr() noexcept {
@@ -115,7 +115,7 @@ protected:
 };
 
 // ============================================================================
-// T1 — Lifecycle
+// T1: Lifecycle
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T1_InitialStateIsFullOperation) {
@@ -143,7 +143,7 @@ TEST_F(SafetyArbitratorTest, T1_ArbitrateBeforeInitFails) {
 }
 
 // ============================================================================
-// T2 — Physical Envelope Invariants
+// T2: Physical Envelope Invariants
 // ============================================================================
 
 TEST(PhysicalEnvelope, T2_SteeringAngleNominal) {
@@ -203,7 +203,7 @@ TEST(PhysicalEnvelope, T2_NonFiniteValuesAreRejected) {
 }
 
 // ============================================================================
-// T3 — Fault Ingestion & Heartbeat
+// T3: Fault Ingestion & Heartbeat
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T3_IngestFaultUpdatesHealth) {
@@ -233,7 +233,7 @@ TEST_F(SafetyArbitratorTest, T3_RecordHeartbeatInvalidDomainFails) {
 }
 
 // ============================================================================
-// T4 — Degradation Matrix: Single-Domain Faults
+// T4: Degradation Matrix: Single-Domain Faults
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T4_LidarFailedRadarOk_RadarCameraFallback) {
@@ -262,7 +262,7 @@ TEST_F(SafetyArbitratorTest, T4_ImuFailed_ReducedDynamics) {
 }
 
 TEST_F(SafetyArbitratorTest, T4_AllNominal_FullOperation) {
-    // No faults injected — all domains at kUnknown initially.
+    // No faults injected: all domains at kUnknown initially.
     // Nominalise all domains.
     for (std::uint8_t i = 0U; i < static_cast<std::uint8_t>(SensorDomain::kInvalid); ++i) {
         arb_->InjectFault(static_cast<SensorDomain>(i), SensorHealth::kNominal, 0U);
@@ -272,7 +272,7 @@ TEST_F(SafetyArbitratorTest, T4_AllNominal_FullOperation) {
 }
 
 // ============================================================================
-// T5 — Degradation Matrix: Multi-Domain Faults (priority ordering)
+// T5: Degradation Matrix: Multi-Domain Faults (priority ordering)
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T5_LidarAndRadarBothFailed_MRC) {
@@ -311,7 +311,7 @@ TEST_F(SafetyArbitratorTest, T5_ThreeDomainsDown_MRCFromMandatory) {
 }
 
 // ============================================================================
-// T6 — Emergency Stop Latch
+// T6: Emergency Stop Latch
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T6_IntegrityViolationStopsAndIsLatched) {
@@ -343,7 +343,7 @@ TEST_F(SafetyArbitratorTest, T6_RecoveryFromMrcIsAllowed) {
 }
 
 // ============================================================================
-// T7 — Heartbeat Timeout
+// T7: Heartbeat Timeout
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T7_SilentMandatoryDomainLeadsToMrc) {
@@ -371,7 +371,7 @@ TEST_F(SafetyArbitratorTest, T7_NoSensorAtAllLeadsToMrc) {
 }
 
 // ============================================================================
-// T8 — SoaEvent Decoding
+// T8: SoaEvent Decoding
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T8_IngestSoaEventValidPayload) {
@@ -410,7 +410,7 @@ TEST_F(SafetyArbitratorTest, T8_UnknownHealthValueIsRejected) {
 }
 
 // ============================================================================
-// T9 — Fault Injection Interface
+// T9: Fault Injection Interface
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T9_InjectFaultSetsHealth) {
@@ -426,7 +426,7 @@ TEST_F(SafetyArbitratorTest, T9_InjectFaultNominalRecovery) {
 }
 
 // ============================================================================
-// T10 — State Observation APIs
+// T10: State Observation APIs
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T10_GetFaultBitmaskReflectsFaults) {
@@ -461,7 +461,7 @@ TEST_F(SafetyArbitratorTest, T10_GetTransitionCountIncrementsOnChange) {
 }
 
 // ============================================================================
-// T11 — Transition Log & Audit Trail
+// T11: Transition Log & Audit Trail
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T11_TransitionLogRecordsEntry) {
@@ -517,7 +517,7 @@ TEST_F(SafetyArbitratorTest, T11_TransitionSequenceNumMonotone) {
 }
 
 // ============================================================================
-// T12 — Listener Registration & Callback Dispatch
+// T12: Listener Registration & Callback Dispatch
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T12_ListenerCalledOnTransition) {
@@ -532,7 +532,7 @@ TEST_F(SafetyArbitratorTest, T12_ListenerNotCalledWhenStateUnchanged) {
     ASSERT_TRUE(arb_->RegisterListener(TestListener).ok);
     (void)arb_->Arbitrate(); // State stays at kFullOperation (or kUnknown pattern)
     std::uint8_t const countBefore = g_listenerCallCount;
-    (void)arb_->Arbitrate(); // Second call — state should be stable
+    (void)arb_->Arbitrate(); // Second call: state should be stable
     // If no transition happened, listener count should not increase
     EXPECT_LE(g_listenerCallCount - countBefore, 1U);
 }
@@ -557,7 +557,7 @@ TEST_F(SafetyArbitratorTest, T12_ListenerReceivesCorrectSpeedCap) {
 }
 
 // ============================================================================
-// T13 — SafeStateCommand Serialisation & IPC
+// T13: SafeStateCommand Serialisation & IPC
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T13_CommandWrittenToIpcOnTransition) {
@@ -632,7 +632,7 @@ TEST_F(SafetyArbitratorTest, T13_FullOperationSpeedCapIs130) {
 }
 
 // ============================================================================
-// T14 — Mandatory Domain MRC Escalation
+// T14: Mandatory Domain MRC Escalation
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T14_MandatoryDomainAboveThresholdEscalatesToMRC) {
@@ -646,14 +646,14 @@ TEST_F(SafetyArbitratorTest, T14_MandatoryDomainAboveThresholdEscalatesToMRC) {
 }
 
 TEST_F(SafetyArbitratorTest, T14_NonMandatoryDomainBelowThresholdNoMRC) {
-    // USS (bit 6) is not mandatory — single fault should not trigger MRC
+    // USS (bit 6) is not mandatory: single fault should not trigger MRC
     arb_->InjectFault(SensorDomain::kUss, SensorHealth::kFailed, 0U);
     (void)arb_->Arbitrate();
     EXPECT_NE(arb_->GetCurrentState(), SafeState::kMinimalRiskCondition);
 }
 
 // ============================================================================
-// T15 — Global Adaptor
+// T15: Global Adaptor
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T15_GlobalAdaptorForwardsEvent) {
@@ -689,7 +689,7 @@ int main(int argc, char** argv) {
 }
 
 // ============================================================================
-// T15 — Request of an external monitor
+// T15: Request of an external monitor
 // ============================================================================
 
 TEST_F(SafetyArbitratorTest, T15_RequestRestrictsAndIsWithdrawn) {

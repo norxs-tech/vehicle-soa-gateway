@@ -2,7 +2,7 @@
 # (c) 2026 norxs Technology LLC. All rights reserved.
 
 cmake_minimum_required(VERSION 3.16)
-project(norxs_soa_gateway VERSION 2.1.0 LANGUAGES CXX)
+project(norxs_soa_gateway VERSION 2.1.1 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # AUTOSAR C++14 compliance flags
@@ -99,7 +99,7 @@ if(BUILD_TESTS)
             GTest::Main
     )
 
-    # gtest itself requires exceptions/RTTI — override for test binary only
+    # gtest itself requires exceptions/RTTI, override for test binary only
     target_compile_options(soa_gateway_tests
         PRIVATE
             -fexceptions

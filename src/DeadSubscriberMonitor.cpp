@@ -9,7 +9,7 @@
  * @standards   AUTOSAR C++14, POSIX, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -160,7 +160,7 @@ std::uint8_t DeadSubscriberMonitor::ScanAndEvict() noexcept {
             entries_[i].lastBeatMs.load(std::memory_order_acquire);
 
         if (nowMs < lastBeat) {
-            continue; // Clock wrap — skip
+            continue; // Clock wrap, skip
         }
 
         std::uint64_t const ageMs = nowMs - lastBeat;
@@ -191,7 +191,7 @@ std::uint8_t DeadSubscriberMonitor::ScanAndEvict() noexcept {
             ++evictedThisCycle;
 
         } else if (ageMs > static_cast<std::uint64_t>(kHeartbeatIntervalMs)) {
-            // Missed one interval — set warning
+            // Missed one interval, set warning
             entries_[i].health.store(
                 static_cast<std::uint8_t>(SubscriberHealth::kWarning),
                 std::memory_order_relaxed);

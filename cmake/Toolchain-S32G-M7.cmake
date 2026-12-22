@@ -19,14 +19,14 @@
 # on the M7 cluster. It is provided as a reference; the full AUTOSAR BSW stack
 # is supplied separately under a commercial license agreement.
 #
-# norxs Technology LLC — (c) 2026 All rights reserved.
+# (c) 2026 norxs Technology LLC. All rights reserved.
 # ==============================================================================
 
 set(CMAKE_SYSTEM_NAME       Generic)
 set(CMAKE_SYSTEM_PROCESSOR  arm)
 
 # ---------------------------------------------------------------------------
-# Toolchain path — override with -DGCC_ARM_PATH
+# Toolchain path, override with -DGCC_ARM_PATH
 # ---------------------------------------------------------------------------
 if(NOT DEFINED GCC_ARM_PATH)
     if(DEFINED ENV{GCC_ARM_PATH})

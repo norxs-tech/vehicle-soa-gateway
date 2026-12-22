@@ -1,4 +1,4 @@
-# NOTICE — Third-Party Software
+# NOTICE: Third-Party Software
 
 This file satisfies the open source notice obligations of the norxs Technology
 LLC open source compliance program (OpenChain **ISO/IEC 5230:2020** conformant).
@@ -31,7 +31,7 @@ The following components are used **exclusively at development time** and are
 | lcov / genhtml | ≥ 1.14 | GPL-2.0-or-later | Optional local coverage HTML (tool use, no code linkage) |
 | CMake | ≥ 3.16 | BSD-3-Clause | Build system (tool use) |
 
-GoogleTest — Copyright 2008 Google Inc. Licensed under the BSD-3-Clause
+GoogleTest: Copyright 2008 Google Inc. Licensed under the BSD-3-Clause
 license. The full license text is available at
 https://github.com/google/googletest/blob/main/LICENSE
 

@@ -16,7 +16,7 @@
 #   - QNX SDP 8.0 installed (source qnxsdp-env.sh before invoking cmake)
 #   - Environment variable QNX_HOST and QNX_TARGET set by qnxsdp-env.sh
 #
-# norxs Technology LLC — (c) 2026 All rights reserved.
+# (c) 2026 norxs Technology LLC. All rights reserved.
 # ==============================================================================
 
 set(CMAKE_SYSTEM_NAME       QNX)
@@ -24,7 +24,7 @@ set(CMAKE_SYSTEM_PROCESSOR  aarch64)
 set(CMAKE_SYSTEM_VERSION    8.0.0)
 
 # ---------------------------------------------------------------------------
-# QNX SDP paths — override with -DQNX_HOST / -DQNX_TARGET if not in env
+# QNX SDP paths, override with -DQNX_HOST / -DQNX_TARGET if not in env
 # ---------------------------------------------------------------------------
 if(NOT DEFINED QNX_HOST)
     if(DEFINED ENV{QNX_HOST})
@@ -124,6 +124,6 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT    "-lang-c++")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-lang-c++")
 
 # ---------------------------------------------------------------------------
-# Skip compiler sanity check (cross-compiling — executables won't run on host)
+# Skip compiler sanity check (cross-compiling, executables won't run on host)
 # ---------------------------------------------------------------------------
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)

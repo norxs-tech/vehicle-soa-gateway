@@ -21,7 +21,7 @@
  * @standards   AUTOSAR C++14, POSIX, DDS-XTYPES 1.2, OMG DDS 1.4, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -147,7 +147,7 @@ public:
      *           1. Topic is registered (kServiceNotFound if not).
      *           2. Sample is within the reliability contract.
      *           3. History: if depth exceeded and policy is kKeepLast, returns
-     *              Err(kQueueFull) — caller must drop the oldest sample first.
+     *              Err(kQueueFull): caller must drop the oldest sample first.
      *         Updates the deadline state's lastSampleMs on success.
      *
      * @param  topicId    DDS topic identifier.

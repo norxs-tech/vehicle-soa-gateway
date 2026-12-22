@@ -2,7 +2,7 @@
 /**
  * =====================================================================================
  * @file        SafetyArbitrator.cpp
- * @brief       ASIL-D Safety Arbitrator implementation.
+ * @brief       ASIL D Safety Arbitrator implementation.
  *
  *              Execution model:
  *                - Arbitrate() is the single periodic entry point (10ms period).
@@ -27,7 +27,7 @@
  *              ComputeRequiredState() evaluates every condition and escalates
  *              to the MOST severe matching SafeState (severity = the
  *              SafeState enum's own declared numeric order), not the first
- *              matching condition — compound sensor loss must never resolve
+ *              matching condition: compound sensor loss must never resolve
  *              to a less restrictive state than a subset of the same faults
  *              would. All 32 fault combinations are checked in the repository
  *              sotif-plausibility-gate (formal-verification, finding F-02).
@@ -36,7 +36,7 @@
  * @standards   AUTOSAR C++14, ISO 26262 Part 3/4/6, SOTIF ISO 21448, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -165,7 +165,7 @@ VoidResult SafetyArbitrator::RegisterListener(SafeStateListener listener) noexce
 }
 
 // ============================================================================
-// IngestFault  (lock-free — safe from any thread)
+// IngestFault  (lock-free, safe from any thread)
 // ============================================================================
 
 VoidResult SafetyArbitrator::IngestFault(SensorFaultEvent const& fault) noexcept {
@@ -203,7 +203,7 @@ VoidResult SafetyArbitrator::IngestFault(SensorFaultEvent const& fault) noexcept
 }
 
 // ============================================================================
-// CountFault  (private) — saturating, a wrap to 0 would look like a recovery
+// CountFault  (private): saturating, a wrap to 0 would look like a recovery
 // ============================================================================
 
 void SafetyArbitrator::CountFault(DomainState& dom) noexcept {
@@ -218,7 +218,7 @@ void SafetyArbitrator::CountFault(DomainState& dom) noexcept {
 }
 
 // ============================================================================
-// ReportIntegrityViolation  (lock-free — safe from any thread)
+// ReportIntegrityViolation  (lock-free, safe from any thread)
 // ============================================================================
 
 VoidResult SafetyArbitrator::ReportIntegrityViolation() noexcept {
@@ -230,7 +230,7 @@ VoidResult SafetyArbitrator::ReportIntegrityViolation() noexcept {
 }
 
 // ============================================================================
-// RequestMinimumState  (lock-free — safe from any thread)
+// RequestMinimumState  (lock-free, safe from any thread)
 // ============================================================================
 
 VoidResult SafetyArbitrator::RequestMinimumState(SafeState minimum) noexcept {
@@ -247,7 +247,7 @@ VoidResult SafetyArbitrator::RequestMinimumState(SafeState minimum) noexcept {
 }
 
 // ============================================================================
-// RecordHeartbeat  (lock-free — safe from any thread)
+// RecordHeartbeat  (lock-free, safe from any thread)
 // ============================================================================
 
 VoidResult SafetyArbitrator::RecordHeartbeat(SensorDomain domain) noexcept {
@@ -274,7 +274,7 @@ VoidResult SafetyArbitrator::RecordHeartbeat(SensorDomain domain) noexcept {
 }
 
 // ============================================================================
-// IngestSoaEvent — decode SoaEvent payload into SensorFaultEvent
+// IngestSoaEvent: decode SoaEvent payload into SensorFaultEvent
 // Payload layout (little-endian):
 //   byte 0    : SensorDomain  (uint8)
 //   byte 1    : SensorHealth  (uint8)
@@ -315,7 +315,7 @@ VoidResult SafetyArbitrator::IngestSoaEvent(SoaEvent const& event) noexcept {
 }
 
 // ============================================================================
-// InjectFault  (fault injection for ASIL-D testing)
+// InjectFault  (fault injection for ASIL D testing)
 // ============================================================================
 
 VoidResult SafetyArbitrator::InjectFault(SensorDomain domain,
@@ -356,7 +356,7 @@ void SafetyArbitrator::ScanTimeouts() noexcept {
         std::uint64_t const ageMs = nowMs - lastBeat;
 
         if (ageMs > static_cast<std::uint64_t>(kSensorTimeoutMs)) {
-            // Only promote to Failed — never recover via timeout
+            // Only promote to Failed, never recover via timeout
             domains_[i].health.store(
                 static_cast<std::uint8_t>(SensorHealth::kFailed),
                 std::memory_order_release);
@@ -387,12 +387,11 @@ void SafetyArbitrator::UpdateBitmasks() noexcept {
 }
 
 // ============================================================================
-// ComputeRequiredState  (private — pure, deterministic)
+// ComputeRequiredState  (private, pure, deterministic)
 //
-// Implements the Degradation Matrix table from the header comment: evaluates
-// every condition and escalates to the MOST severe matching SafeState,
-// rather than returning on the first match — see the file-header comment
-// for why (Finding F-02).
+// Implements the degradation matrix of the header comment. Every condition is
+// evaluated, and the most severe matching state applies. A compound failure
+// can therefore never lead to a milder state than one of its parts.
 // ============================================================================
 
 SafeState SafetyArbitrator::ComputeRequiredState() const noexcept {
@@ -434,7 +433,7 @@ SafeState SafetyArbitrator::ComputeRequiredState() const noexcept {
     // Degradation Matrix: escalate to the most severe matching condition.
     // SafeState's own declared enum order IS the severity order (see
     // SafetyArbitrator.hpp), so a plain integer comparison is the severity
-    // comparison — not a separately-invented ranking that could disagree
+    // comparison, not a separately-invented ranking that could disagree
     // with the real enum.
     SafeState result = SafeState::kFullOperation;
     auto Escalate = [&](SafeState candidate) {
@@ -518,7 +517,7 @@ VoidResult SafetyArbitrator::SendCommandToM7(SafeStateCommand const& cmd) noexce
     p[6U] = cmd.faultBitmask;
     p[7U] = 0U;
 
-    // maxSpeedKph (float → 4 bytes LE via memcpy — avoids strict-aliasing UB)
+    // maxSpeedKph (float → 4 bytes LE via memcpy, avoids strict-aliasing UB)
     std::memcpy(&p[8U],  &cmd.maxSpeedKph,  sizeof(float));
     std::memcpy(&p[12U], &cmd.maxDecelMps2, sizeof(float));
 
@@ -539,7 +538,7 @@ VoidResult SafetyArbitrator::SendCommandToM7(SafeStateCommand const& cmd) noexce
 
 // ============================================================================
 // ExecuteTransition  (private)
-// Called exclusively from Arbitrate() — single-threaded safety loop.
+// Called exclusively from Arbitrate(): single-threaded safety loop.
 // ============================================================================
 
 VoidResult SafetyArbitrator::ExecuteTransition(SafeState target) noexcept {
@@ -654,7 +653,7 @@ VoidResult SafetyArbitrator::ExecuteTransition(SafeState target) noexcept {
 }
 
 // ============================================================================
-// Arbitrate  (main periodic entry point — call every 10ms)
+// Arbitrate  (main periodic entry point, call every 10ms)
 // ============================================================================
 
 VoidResult SafetyArbitrator::Arbitrate() noexcept {
@@ -702,7 +701,7 @@ VoidResult SafetyArbitrator::Arbitrate() noexcept {
 }
 
 // ============================================================================
-// Physical Envelope Validators  (static, pure — no state access)
+// Physical Envelope Validators  (static, pure, no state access)
 // The comparisons are written so that NaN fails: it is not <= any limit.
 // ============================================================================
 

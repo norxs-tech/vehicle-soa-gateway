@@ -8,7 +8,7 @@
  * @standards   AUTOSAR C++14, POSIX, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -109,7 +109,7 @@ VoidResult SoaServiceManager::StopService(std::uint16_t serviceId,
         // the final kDown transition after the StopOffer TTL expires).
         registry_[idx].state = ServiceState::kStopping;
     } else if (registry_[idx].state == ServiceState::kStopping) {
-        // Second call: StopOffer has been sent — complete the transition.
+        // Second call: StopOffer has been sent, complete the transition.
         registry_[idx].state = ServiceState::kDown;
     }
     return VoidResult::Ok();

@@ -1,11 +1,9 @@
-# SOA Gateway — Architecture Deep Dive
+# SOA Gateway: Architecture
 
-norxs Technology LLC
-*(c) 2026 norxs Technology LLC. All rights reserved.*
+**Version:** 2.1.1, 2026-12-22 \
+**Scope:** design of the modules in `include/` and `src/`, and the interfaces that an integrator completes
 
----
-
-## Table of Contents
+## Contents
 
 1. [System Context](#1-system-context)
 2. [Hardware Platform](#2-hardware-platform)
@@ -18,73 +16,17 @@ norxs Technology LLC
 9. [Memory Layout](#9-memory-layout)
 10. [Standards](#10-standards)
 
----
-
 ## 1. System Context
 
-```
-╔══════════════════════════════════════════════════════════════╗
-║          High-Performance AI Domain                          ║
-║  NVIDIA Orin SoC  — ADAS Perception & Planning              ║
-║  (CUDA, TensorRT, ROS2 / DDS, SOME/IP client)               ║
-╚══════════════════════════════════════════════════════════════╝
-                      │
-                      │  Automotive Ethernet (1000BASE-T1 / 100BASE-T1)
-                      │  SOME/IP over UDP/IP  |  DDS over RTPS/UDP
-                      │
-╔══════════════════════════════════════════════════════════════╗
-║          NXP S32G SoC — Cortex-A53 Cluster (QNX 8.0)        ║
-║                                                              ║
-║  ┌─────────────────────────────────────────────────────┐    ║
-║  │              norxs SOA Gateway (THIS REPO)          │    ║
-║  │                                                     │    ║
-║  │  ┌──────────────────┐   ┌────────────────────────┐  │    ║
-║  │  │ SoaServiceManager│   │    NetworkAdapter       │  │    ║
-║  │  │  (SD lifecycle,  │◄──│ (SOME/IP deserialise,  │  │    ║
-║  │  │   Pub/Sub, RPC)  │   │  DDS binding, rx/tx)   │  │    ║
-║  │  └────────┬─────────┘   └───────────┬────────────┘  │    ║
-║  │           │                         │                │    ║
-║  │           │ SoaEvent fan-out        │ WireFrame      │    ║
-║  │           ▼                         ▼                │    ║
-║  │  ┌──────────────────┐   ┌────────────────────────┐  │    ║
-║  │  │ SafetyArbitrator │   │  IamSecurityController │  │    ║
-║  │  │  (state machine, │   │   (access control,     │  │    ║
-║  │  │   degradation,   │   │    audit log)          │  │    ║
-║  │  │   emergency stop)│   └───────────┬────────────┘  │    ║
-║  │  └────────┬─────────┘               │                │    ║
-║  │           │                         │ Authorised     │    ║
-║  │           │ SafeStateCommand        │ SoaEvent       │    ║
-║  │           ▼                         ▼                │    ║
-║  │  ┌──────────────────────────────────────────────┐   │    ║
-║  │  │              IpcBridge                       │   │    ║
-║  │  │  (SPSC ring, E2E Profile 5 CRC + counter,    │   │    ║
-║  │  │   seq_cst memory barriers, shared SRAM write)│   │    ║
-║  │  └──────────────────────────────────────────────┘   │    ║
-║  │                                                     │    ║
-║  │  Supporting modules:                                │    ║
-║  │  ├── HseAdapter      (AES-CMAC, random numbers)    │    ║
-║  │  ├── RateLimiter     (token bucket per source)      │    ║
-║  │  ├── DdsQosEnforcer  (QoS deadline monitoring)      │    ║
-║  │  └── DeadSubMonitor  (heartbeat TTL eviction)       │    ║
-║  └─────────────────────────────────────────────────────┘    ║
-╚══════════════════════════════════════════════════════════════╝
-                      │
-                      │  Shared SRAM (Cache-Inhibited, MPU-protected)
-                      │  IpcRingBuffer (32 slots × 148 bytes)
-                      │  E2E Profile 5: CRC-16, counter, Data ID
-                      │
-╔══════════════════════════════════════════════════════════════╗
-║          NXP S32G SoC — Cortex-M7 Cluster (AUTOSAR R25-11)  ║
-║                                                              ║
-║  Safety Supervisor:                                          ║
-║  ├── WdgM    (Watchdog Manager, LET monitoring)              ║
-║  ├── ComM    (Communication Manager, SafeState actuation)    ║
-║  ├── Dem     (Diagnostic Event Manager, DTC logging)         ║
-║  └── FiM     (Function Inhibition Manager, ASIL decomp)      ║
-╚══════════════════════════════════════════════════════════════╝
-```
+![Structure of the gateway between Ethernet, application cores and safety core](img/structure.svg)
 
----
+The gateway runs on the Cortex-A53 cluster under QNX 8.0 or another POSIX system. A perception
+computer reaches it over automotive Ethernet with SOME/IP or DDS. The gateway inspects and authorises
+the messages, evaluates the health of the sensors, and passes commands to the Cortex-M7 through a
+ring buffer in shared memory: 32 slots of 148 bytes, protected with AUTOSAR E2E Profile 5.
+
+The software of the Cortex-M7 is not part of this repository. A companion implementation is
+[safety-supervisor](https://github.com/norxs-tech/safety-supervisor).
 
 ## 2. Hardware Platform
 
@@ -98,8 +40,6 @@ Memory shared with other bus masters has to be set up by the integrator:
 |--------|-----------|-------|
 | IPC ring buffer (`IpcRingBuffer`, 4752 bytes) | Non-cacheable | Written by the A53. The M7 writes `tail` only. All other masters locked out by the XRDC. |
 | HSE exchange memory (`HseSharedMemory`) | Non-cacheable, below 4 GiB on the bus | A53 and HSE |
-
----
 
 ## 3. Module Architecture
 
@@ -123,7 +63,7 @@ Single-Producer/Single-Consumer (SPSC) event dispatch pipeline.
 Pure abstract interface (`= 0` on all virtual methods) enforcing the
 contract that concrete implementations (SOME/IP over UDP, DDS over RTPS)
 must satisfy. Key obligations:
-- `Receive()` must not block indefinitely — use `SO_RCVTIMEO` or `poll()`.
+- `Receive()` must not block indefinitely, use `SO_RCVTIMEO` or `poll()`.
 - `Deserialise()` must validate SOME/IP header magic, length field bounds,
   and client ID before constructing a `SoaEvent`.
 - `Transmit()` must be callable from any thread (re-entrant).
@@ -153,7 +93,7 @@ The oldest entries stay, so that a flood of requests cannot erase its own beginn
 
 ### 3.4 IpcBridge
 
-The cross-core communication kernel. All state visible to the M7 is written
+The channel between the cores. All state visible to the M7 is written
 through a sequence of:
 
 ```
@@ -193,14 +133,12 @@ the only sender on the command channel. The matrix is checked for all combinatio
 five sensor domains in
 [sotif-plausibility-gate](https://github.com/norxs-tech/sotif-plausibility-gate).
 
----
-
 ## 4. Data Flow Pipeline
 
 The diagrams show the intended integration. The receive task that chains the modules and
 a concrete `NetworkAdapter` are not part of this repository.
 
-### Inbound (Orin → M7 Safety Supervisor)
+### Inbound: from the perception computer to the Cortex-M7
 
 ```
 Ethernet NIC (1000BASE-T1)
@@ -244,7 +182,7 @@ SoaServiceManager::ProcessEvents()
               └──→ DeadSubscriberMonitor::RecordHeartbeat()
 ```
 
-### Outbound (M7 acknowledgement → Orin)
+### Outbound: answer of the Cortex-M7
 
 ```
 M7 Safety Supervisor → IpcRingBuffer (tail advance)
@@ -256,19 +194,17 @@ SoaServiceManager::PublishEvent() (response event)
 NetworkAdapter::Serialise() + Transmit()
     │
     ▼
-Ethernet → Orin AI Domain
+Ethernet → perception computer
 ```
-
----
 
 ## 5. Concurrency Model
 
 | Thread | Period | Runs on | Mutex usage |
 |--------|--------|---------|-------------|
 | Network receive IRQ/thread | Event-driven | A53 core 0 | None |
-| Main safety loop | 10ms | A53 core 1 | None |
-| Diagnostic / audit drain | 1000ms | A53 core 2 | None |
-| RateLimiter refill task | 1ms | A53 core 3 | None |
+| Main safety loop | 10 ms | A53 core 1 | None |
+| Diagnostic / audit drain | 1000 ms | A53 core 2 | None |
+| RateLimiter refill task | 1 ms | A53 core 3 | None |
 
 All cross-thread communication uses `std::atomic<T>` with explicit
 `memory_order_acquire` / `memory_order_release` / `memory_order_seq_cst`
@@ -282,8 +218,6 @@ fences. No `std::mutex` is used.
 | `IpcRingBuffer` (shared SRAM) | Main safety loop (A53) | M7 safety supervisor |
 | `IamSecurityController::auditLog_` | `Authorise()` (network receive thread) | Diagnostic task |
 | `SafetyArbitrator::transitionLog_` | `Arbitrate()` (main loop) | Diagnostic task |
-
----
 
 ## 6. AUTOSAR E2E Profile 5
 
@@ -325,8 +259,6 @@ an AUTOSAR E2E library for the same slot is:
 | `DataID` | 0x0A53 |
 | `MaxDeltaCounter` | set by the integrator |
 
----
-
 ## 7. Safety Degradation Matrix
 
 ```
@@ -364,8 +296,6 @@ Range checks reject values outside these limits and values that are not finite.
 | `kSafeStateTransitionMs` | 50 ms | Timing budget of this design |
 | `kMrcPullOverTimeMs` | 10,000 ms | MRC pull-over window |
 
----
-
 ## 8. Cybersecurity Architecture
 
 ### Threats and measures
@@ -377,7 +307,7 @@ Range checks reject values outside these limits and values that are not finite.
 | Network flooding | Token Bucket rate limiting (20 burst, 5/ms refill) | `RateLimiter::Admit()` |
 | Buffer overflow via malformed packet | Length-bounded deserialization, `payloadLen` check | `NetworkAdapter`, `IpcBridge::Send()` |
 | Lost, repeated or corrupted slot on the IPC channel | E2E Profile 5 | `IpcBridge` |
-| Replayed network message | Freshness value inside the authenticated data, to be added by the integrator | — |
+| Replayed network message | Freshness value inside the authenticated data, to be added by the integrator | n/a |
 | Firmware tampering | Secure boot of the HSE, to be configured by the integrator | Hardware |
 | Erasing the traces of an attack by a flood of requests | Oldest entries are kept, lost entries are counted | `IamSecurityController` |
 | Table exhaustion (new sources) | Fail-secure: deny on full table | `RateLimiter` |
@@ -395,8 +325,6 @@ The receive task of the integration has to pass every packet through these check
 
 `HseAdapter` fails closed: only the success code of the HSE, received for the current
 request, is reported as success. A missing, late or unknown answer is an error.
-
----
 
 ## 9. Memory Layout
 
@@ -445,8 +373,6 @@ Offset  Size  Field
 Total: 24 bytes
 ```
 
----
-
 ## 10. Standards
 
 | Source | Subject | Implementation |
@@ -463,8 +389,3 @@ Total: 24 bytes
 The references name the subject a module contributes to. They are not a statement of
 conformity.
 
----
-
-*For commercial licensing, safety and cybersecurity work products, contact:*
-
-**norxs Technology LLC**

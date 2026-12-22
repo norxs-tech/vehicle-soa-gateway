@@ -19,7 +19,7 @@
  * @standards   AUTOSAR C++14, ISO 26262, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -205,7 +205,7 @@ TEST_F(SoaServiceManagerTest, QueueFillAndOverflow) {
 TEST_F(SoaServiceManagerTest, EventWithNoMatchingSubscriberIsIgnored) {
     g_callbackCount = 0U;
     mgr_.Subscribe(0x0101U, 0x0010U, TestHandler);
-    // Publish event for different service — no subscriber
+    // Publish event for different service, no subscriber
     EXPECT_TRUE(mgr_.PublishEvent(MakeEvent(0x0202U, 0x0020U, 2U)).ok);
     mgr_.ProcessEvents();
     EXPECT_EQ(g_callbackCount, 0U);
@@ -282,10 +282,10 @@ TEST_F(IamSecurityControllerTest, SpecificMethodIdMatch) {
     p.allowed     = AccessAction::kWrite;
     ASSERT_TRUE(iam_.AddPolicy(p).ok);
 
-    // Right method — granted
+    // Right method: granted
     EXPECT_TRUE(iam_.Authorise(0xADA50002U, 0x0202U, 0x0030U,
                                 AccessAction::kWrite).ok);
-    // Wrong method — denied
+    // Wrong method: denied
     EXPECT_FALSE(iam_.Authorise(0xADA50002U, 0x0202U, 0x0099U,
                                  AccessAction::kWrite).ok);
 }
@@ -326,7 +326,7 @@ TEST_F(IamSecurityControllerTest, DoubleInitFails) {
 }
 
 // =============================================================================
-// TEST SUITE 3: IpcBridge — E2E Profile 5 & Ring Buffer
+// TEST SUITE 3: IpcBridge, E2E Profile 5 & Ring Buffer
 // =============================================================================
 
 class IpcBridgeTest : public ::testing::Test {
@@ -574,7 +574,7 @@ TEST_F(RateLimiterTest, EvictIdleFreesSlot) {
     EXPECT_TRUE(rl_.Admit(src).ok);
     EXPECT_EQ(rl_.ActiveSourceCount(), 1U);
 
-    // Force idle by calling EvictIdle — in unit test the source won't actually
+    // Force idle by calling EvictIdle: in unit test the source won't actually
     // be old enough to evict unless we can control time. Verify it doesn't crash
     // and count is stable when not idle.
     rl_.EvictIdle();
@@ -642,7 +642,7 @@ TEST_F(DdsQosEnforcerTest, GetProfileUnknownFails) {
 }
 
 TEST_F(DdsQosEnforcerTest, CheckDeadlinesPassImmediately) {
-    // Freshly registered — last sample was just now
+    // Freshly registered: last sample was just now
     qos_.ValidateSample(0xABCDU, 32U);
     std::uint32_t topicId = kInvalidTopicId;
     EXPECT_TRUE(qos_.CheckDeadlines(topicId).ok);

@@ -1,9 +1,9 @@
-# OpenChain ISO/IEC 18974:2023 — Security Assurance Mapping
+# Security Assurance: ISO/IEC 18974:2023
 
 ISO/IEC 18974 defines the key requirements of a quality **open source security
-assurance program** — i.e., a repeatable process for identifying and responding
-to known vulnerabilities in software components. This document maps the
-specification to the practices applied to this repository.
+assurance program**: how an organisation finds known vulnerabilities in its
+software components and responds to them. This document shows how the requirements
+are met in this repository.
 
 | ISO/IEC 18974 requirement | Implementation in this repository |
 |---|---|
@@ -19,23 +19,19 @@ specification to the practices applied to this repository.
 
 ## Technical Controls Relevant to Security Assurance
 
-| Control | Module | Standard hook |
+| Control | Module | Reference |
 |---|---|---|
 | Default-deny access control with audit log | `IamSecurityController` | UN R155, 7.3.7 |
 | Per-source token-bucket rate limiting, fail-secure on table exhaustion | `RateLimiter` | UN R155, Annex 5 |
 | AES-CMAC and random numbers via the HSE, failing closed | `HseAdapter` | ISO/SAE 21434 |
 | E2E Profile 5 on cross-core IPC | `IpcBridge` | AUTOSAR PRS_E2EProtocol |
-| No dynamic allocation / no exceptions / lock-free atomics only | all production code | AUTOSAR C++14, CWE-401/-248 class elimination |
+| No dynamic allocation / no exceptions / lock-free atomics only | all production code | AUTOSAR C++14 |
 
-## Known Gaps (Reference Implementation vs. Production)
-
-Disclosed for transparency — a production engagement closes these:
+## Limitations
 
 1. `HseAdapter` is tested against a simulated messaging unit. The cryptographic
    operation itself has not been exercised on silicon.
 2. Fuzz testing covers the safety path (`tests/fuzz_safety_path.cpp`). Service
    registry, access control and rate limiter have unit tests only.
-3. No signed releases / provenance attestation (SLSA) yet — planned.
 
----
-*© 2026 norxs Technology LLC.*
+(c) 2026 norxs Technology LLC

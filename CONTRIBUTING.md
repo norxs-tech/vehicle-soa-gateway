@@ -3,8 +3,6 @@
 Thank you for your interest in contributing to the norxs SOA Gateway reference
 implementation. Please read this guide carefully before submitting any changes.
 
----
-
 ## License Agreement
 
 By submitting a pull request, you agree that your contribution is made under
@@ -14,8 +12,6 @@ to use, modify, and redistribute your contribution as part of this project.
 
 If your employer holds rights to the code you produce, you must ensure you
 have authorization to contribute before submitting.
-
----
 
 ## Coding Standards (Mandatory)
 
@@ -71,7 +67,7 @@ bool MyClass::DoSomething() {  // no bool return, no exception
 - Use `std::atomic_thread_fence(std::memory_order_seq_cst)` before advancing
   any ring-buffer head/tail pointer visible to another core.
 - `std::mutex`, `std::lock_guard`, `std::condition_variable` are **forbidden**
-  on any data path that executes within 1ms of real-time deadlines.
+  on any data path that executes within 1 ms of real-time deadlines.
 
 ### Doxygen Header (Required in Every File)
 
@@ -80,17 +76,15 @@ bool MyClass::DoSomething() {  // no bool return, no exception
 /**
  * =====================================================================================
  * @file        [filename]
- * @brief       [Comprehensive one-paragraph description]
+ * @brief       [What the file does and what its user has to know]
  * @project     SOA Gateway for Autonomous Safety-Supervisor
  * @standards   AUTOSAR C++14, POSIX, [applicable standards]
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 ```
-
----
 
 ## Testing Requirements
 
@@ -115,8 +109,6 @@ make coverage
 ```
 
 Coverage report is generated at `build/coverage_html/index.html`.
-
----
 
 ## Pull Request Process
 
@@ -146,8 +138,6 @@ Coverage report is generated at `build/coverage_html/index.html`.
 7. Pull requests are reviewed by a norxs engineer. Feedback will be provided
    within 10 business days.
 
----
-
 ## Issue Reporting
 
 The forms under [Issues](https://github.com/norxs-tech/autosar-soa-gateway/issues) ask for what
@@ -156,12 +146,8 @@ we need to reproduce a defect or to judge a proposal.
 Please do not report a vulnerability there. [`SECURITY.md`](SECURITY.md) describes the private
 way.
 
----
-
 ## Questions
 
 Technical questions: open an issue. License and safety work products: contact@norxs.com.
 
----
-
-*(c) 2026 norxs Technology LLC. All rights reserved.*
+(c) 2026 norxs Technology LLC

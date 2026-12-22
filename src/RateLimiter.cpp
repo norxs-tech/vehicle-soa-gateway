@@ -11,7 +11,7 @@
  * @standards   AUTOSAR C++14, POSIX, UN R155
  * @author      norxs-lab
  * @copyright   (c) 2026 norxs Technology LLC. All rights reserved.
- * @note        This is a reference implementation showcasing norxs's SOA architecture.
+ * @note        Reference implementation, see "Status and limitations" in README.md.
  * =====================================================================================
  */
 
@@ -81,7 +81,7 @@ std::uint8_t RateLimiter::FindOrAllocate(std::uint32_t sourceId) noexcept {
         if (buckets_[i].active.compare_exchange_strong(expected, true,
                                                         std::memory_order_acq_rel,
                                                         std::memory_order_acquire)) {
-            // Slot acquired — initialise it
+            // Slot acquired: initialise it
             std::uint64_t const nowMs = GetMonotonicMs();
             buckets_[i].sourceId = sourceId;
             buckets_[i].tokens.store(kBurstCapacity, std::memory_order_relaxed);
@@ -144,7 +144,7 @@ VoidResult RateLimiter::Admit(std::uint32_t sourceId) noexcept {
 
     std::uint8_t const idx = FindOrAllocate(sourceId);
     if (idx >= kMaxTrackedSources) {
-        // Table exhausted — fail-secure: deny unknown sources
+        // Table exhausted, fail-secure: deny unknown sources
         return VoidResult::Err(ErrorCode::kRegistryFull);
     }
 
@@ -157,7 +157,7 @@ VoidResult RateLimiter::Admit(std::uint32_t sourceId) noexcept {
     std::int32_t current = bucket.tokens.load(std::memory_order_relaxed);
     while (true) {
         if (current <= 0) {
-            // Bucket empty — drop
+            // Bucket empty, drop
             bucket.dropCount.fetch_add(1U, std::memory_order_relaxed);
             return VoidResult::Err(ErrorCode::kQueueFull);
         }
@@ -167,7 +167,7 @@ VoidResult RateLimiter::Admit(std::uint32_t sourceId) noexcept {
             bucket.passCount.fetch_add(1U, std::memory_order_relaxed);
             return VoidResult::Ok();
         }
-        // current reloaded by CAS failure — retry
+        // current reloaded by CAS failure, retry
     }
 }
 
@@ -208,7 +208,7 @@ void RateLimiter::EvictIdle() noexcept {
 
         if (nowMs >= lastSeen &&
             (nowMs - lastSeen) > kSourceEvictAfterMs) {
-            // Mark slot as free — future FindOrAllocate() can reclaim it
+            // Mark slot as free, future FindOrAllocate() can reclaim it
             buckets_[i].sourceId = kInvalidSourceId;
             buckets_[i].tokens.store(kBurstCapacity,  std::memory_order_relaxed);
             buckets_[i].dropCount.store(0U,            std::memory_order_relaxed);
