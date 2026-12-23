@@ -38,6 +38,8 @@
 #include "SafetyArbitrator.hpp"
 #include "IpcBridge.hpp"
 #include "SoaServiceManager.hpp"
+#include "fault_injection.hpp"
+#include "test_clock.hpp"
 
 using namespace norxs::soa;
 
@@ -65,6 +67,31 @@ static void TestListener(SafeStateCommand const& cmd) noexcept {
 static constexpr std::uint8_t DomainBit(SensorDomain d) noexcept {
     return static_cast<std::uint8_t>(1U << static_cast<std::uint8_t>(d));
 }
+
+/// Private members in which the tests place a fault
+struct DomainTable {
+    using Type = std::array<DomainState, kMaxSensorDomains> SafetyArbitrator::*;
+    friend Type MemberOf(DomainTable) noexcept;
+};
+template struct ExposeMember<DomainTable, &SafetyArbitrator::domains_>;
+
+struct ListenerTable {
+    using Type = std::array<SafeStateListener, kMaxArbitratorListeners> SafetyArbitrator::*;
+    friend Type MemberOf(ListenerTable) noexcept;
+};
+template struct ExposeMember<ListenerTable, &SafetyArbitrator::listeners_>;
+
+struct RequestedState {
+    using Type = std::atomic<std::uint8_t> SafetyArbitrator::*;
+    friend Type MemberOf(RequestedState) noexcept;
+};
+template struct ExposeMember<RequestedState, &SafetyArbitrator::requestedMinimum_>;
+
+struct ChannelToM7 {
+    using Type = IpcBridge* SafetyArbitrator::*;
+    friend Type MemberOf(ChannelToM7) noexcept;
+};
+template struct ExposeMember<ChannelToM7, &SafetyArbitrator::ipc_>;
 
 // ============================================================================
 // Base fixture: initialised IpcBridge + SafetyArbitrator
@@ -108,6 +135,13 @@ protected:
         return arb_->GetCurrentState();
     }
 
+    /// Helper: a sign of life of every domain
+    void BeatAll() {
+        for (std::uint8_t i = 0U; i < kNumSensorDomains; ++i) {
+            ASSERT_TRUE(Fault(static_cast<SensorDomain>(i), SensorHealth::kNominal, 0U).ok);
+        }
+    }
+
     alignas(IpcBridge)        std::uint8_t bridgeBuf_[sizeof(IpcBridge)]{};
     alignas(SafetyArbitrator) std::uint8_t arbBuf_[sizeof(SafetyArbitrator)]{};
     IpcBridge*        bridge_{ nullptr };
@@ -140,6 +174,19 @@ TEST_F(SafetyArbitratorTest, T1_ArbitrateBeforeInitFails) {
     // NOT calling Init()
     EXPECT_EQ(arb2->Arbitrate().error, ErrorCode::kNotInitialized);
     arb2->~SafetyArbitrator();
+}
+
+TEST(SafetyArbitratorLifecycle, T1_NothingWorksBeforeInit) {
+    g_sramBuf.fill(0U);
+    IpcBridge bridge(SramPtr());
+    ASSERT_TRUE(bridge.Init().ok);
+    SafetyArbitrator arb(&bridge);
+    EXPECT_EQ(arb.RegisterListener(TestListener).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(arb.IngestFault(SensorFaultEvent{}).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(arb.ReportIntegrityViolation().error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(arb.RecordHeartbeat(SensorDomain::kLidar).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(arb.IngestSoaEvent(SoaEvent{}).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(arb.Arbitrate().error, ErrorCode::kNotInitialized);
 }
 
 // ============================================================================
@@ -364,6 +411,46 @@ TEST_F(SafetyArbitratorTest, T7_SilentMandatoryDomainLeadsToMrc) {
     EXPECT_EQ(arb_->GetFaultBitmask(), DomainBit(SensorDomain::kLidar));
 }
 
+TEST_F(SafetyArbitratorTest, T7_TheTimeoutIsExact) {
+    ManualClock clock;
+    BeatAll();
+    clock.Advance(kSensorTimeoutMs);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kFullOperation);
+    clock.Advance(1);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kMinimalRiskCondition);
+}
+
+TEST_F(SafetyArbitratorTest, T7_AHeartbeatNewerThanTheReadTimeIsNoTimeout) {
+    ManualClock clock;
+    BeatAll();
+    clock.Advance(-1);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kFullOperation);
+    EXPECT_EQ(arb_->GetFaultBitmask(), 0U);
+}
+
+TEST_F(SafetyArbitratorTest, T7_WithoutAClockTheVehicleStops) {
+    ManualClock clock;
+    BeatAll();
+    ASSERT_EQ(ArbitrateAndGetState(), SafeState::kFullOperation);
+    clock.SetFailing(true);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kEmergencyStop);
+    // The stop is latched, also if the clock works again.
+    clock.SetFailing(false);
+    BeatAll();
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kEmergencyStop);
+}
+
+TEST_F(SafetyArbitratorTest, T7_TheFaultCounterDoesNotWrap) {
+    // LiDAR is mandatory. A counter that starts again at 0 would hide its loss.
+    std::atomic<std::uint32_t>& count = (arb_->*MemberOf(DomainTable{}))[0U].faultCount;
+    count.store(0xFFFFFFFEU);
+    ASSERT_TRUE(Fault(SensorDomain::kLidar).ok);
+    EXPECT_EQ(count.load(), 0xFFFFFFFFU);
+    ASSERT_TRUE(Fault(SensorDomain::kLidar).ok);
+    EXPECT_EQ(count.load(), 0xFFFFFFFFU);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kMinimalRiskCondition);
+}
+
 TEST_F(SafetyArbitratorTest, T7_NoSensorAtAllLeadsToMrc) {
     usleep((kSensorTimeoutMs + 20U) * 1000U);
     EXPECT_EQ(ArbitrateAndGetState(), SafeState::kMinimalRiskCondition);
@@ -444,6 +531,13 @@ TEST_F(SafetyArbitratorTest, T10_GetActiveBitmaskReflectsNominal) {
     EXPECT_NE(ab & DomainBit(SensorDomain::kRadar), 0U);
 }
 
+TEST_F(SafetyArbitratorTest, T10_AnUnknownDomainHasNoKnownHealth) {
+    BeatAll();
+    EXPECT_EQ(arb_->GetDomainHealth(SensorDomain::kLidar), SensorHealth::kNominal);
+    EXPECT_EQ(arb_->GetDomainHealth(static_cast<SensorDomain>(kMaxSensorDomains)),
+              SensorHealth::kUnknown);
+}
+
 TEST_F(SafetyArbitratorTest, T10_GetLastCommandSequenceIncrement) {
     arb_->InjectFault(SensorDomain::kCamera, SensorHealth::kFailed, 0U);
     (void)arb_->Arbitrate();
@@ -499,6 +593,42 @@ TEST_F(SafetyArbitratorTest, T11_DrainWithNullBufferReturnsZero) {
     EXPECT_EQ(arb_->DrainTransitionLog(nullptr, 4U), 0U);
 }
 
+TEST_F(SafetyArbitratorTest, T11_TheLogIsReadUpToTheSizeOfTheBuffer) {
+    std::array<SafeStateTransition, 3U> log{};
+    ASSERT_TRUE(Fault(SensorDomain::kCamera).ok);
+    (void)arb_->Arbitrate();
+    ASSERT_TRUE(Fault(SensorDomain::kLidar).ok);
+    ASSERT_TRUE(Fault(SensorDomain::kRadar).ok);
+    (void)arb_->Arbitrate();
+    log[0U].sequenceNum = 77U;
+    EXPECT_EQ(arb_->DrainTransitionLog(log.data(), 0U), 0U);
+    EXPECT_EQ(log[0U].sequenceNum, 77U);
+    // Newest first
+    EXPECT_EQ(arb_->DrainTransitionLog(log.data(), 1U), 1U);
+    EXPECT_EQ(log[0U].toState, SafeState::kMinimalRiskCondition);
+    EXPECT_EQ(log[1U].toState, SafeState::kEmergencyStop); // untouched
+    EXPECT_EQ(arb_->DrainTransitionLog(log.data(), 3U), 2U);
+    EXPECT_EQ(log[1U].toState, SafeState::kLidarRadarFallback);
+}
+
+TEST_F(SafetyArbitratorTest, T11_AFullLogKeepsTheNewestTransitions) {
+    ManualClock clock;
+    BeatAll();
+    std::uint32_t const transitions = kMaxTransitionLog + 3U;
+    for (std::uint32_t i = 0U; i < transitions; ++i) {
+        bool const failed = (i % 2U) == 0U;
+        ASSERT_TRUE(Fault(SensorDomain::kCamera,
+                          failed ? SensorHealth::kFailed : SensorHealth::kNominal).ok);
+        (void)arb_->Arbitrate();
+    }
+    ASSERT_EQ(arb_->GetTransitionCount(), transitions);
+    std::array<SafeStateTransition, kMaxTransitionLog + 1U> log{};
+    ASSERT_EQ(arb_->DrainTransitionLog(log.data(), kMaxTransitionLog + 1U), kMaxTransitionLog);
+    for (std::uint32_t i = 0U; i < kMaxTransitionLog; ++i) {
+        EXPECT_EQ(log[i].sequenceNum, transitions - i);
+    }
+}
+
 TEST_F(SafetyArbitratorTest, T11_TransitionSequenceNumMonotone) {
     arb_->InjectFault(SensorDomain::kLidar,  SensorHealth::kFailed, 0U);
     (void)arb_->Arbitrate();
@@ -539,6 +669,15 @@ TEST_F(SafetyArbitratorTest, T12_ListenerNotCalledWhenStateUnchanged) {
 
 TEST_F(SafetyArbitratorTest, T12_NullListenerFails) {
     EXPECT_FALSE(arb_->RegisterListener(nullptr).ok);
+}
+
+TEST_F(SafetyArbitratorTest, T12_ALostListenerDoesNotSilenceTheOthers) {
+    ASSERT_TRUE(arb_->RegisterListener(TestListener).ok);
+    ASSERT_TRUE(arb_->RegisterListener(TestListener).ok);
+    (arb_->*MemberOf(ListenerTable{}))[0U] = nullptr;
+    ASSERT_TRUE(Fault(SensorDomain::kCamera).ok);
+    EXPECT_EQ(ArbitrateAndGetState(), SafeState::kLidarRadarFallback);
+    EXPECT_EQ(g_listenerCallCount, 1U);
 }
 
 TEST_F(SafetyArbitratorTest, T12_ListenerTableFull) {
@@ -610,6 +749,41 @@ TEST_F(SafetyArbitratorTest, T13_UndeliveredCommandIsSentAgain) {
     std::uint32_t const after = SramPtr()->head;
     EXPECT_TRUE(arb_->Arbitrate().ok);     // delivered once, not repeated
     EXPECT_EQ(SramPtr()->head, after);
+}
+
+TEST_F(SafetyArbitratorTest, T13_ALostChannelIsReportedInEveryCycle) {
+    arb_->*MemberOf(ChannelToM7{}) = nullptr;
+    ASSERT_TRUE(Fault(SensorDomain::kCamera).ok);
+    EXPECT_EQ(arb_->Arbitrate().error, ErrorCode::kE2eViolation);
+    EXPECT_EQ(arb_->GetCurrentState(), SafeState::kLidarRadarFallback);
+    EXPECT_EQ(arb_->Arbitrate().error, ErrorCode::kE2eViolation);
+    arb_->*MemberOf(ChannelToM7{}) = bridge_;
+    EXPECT_TRUE(arb_->Arbitrate().ok);
+    EXPECT_EQ(SramPtr()->head, 1U); // delivered now
+}
+
+TEST_F(SafetyArbitratorTest, T13_TheDurationOfATransitionIsMeasured) {
+    ManualClock clock;
+    SafeStateCommand cmd{};
+    BeatAll();
+    ASSERT_TRUE(Fault(SensorDomain::kCamera).ok);
+    // The time is read for the timeouts and at the start, then the transition takes 50 ms.
+    clock.AdvanceAfter(2U, kSafeStateTransitionMs);
+    EXPECT_TRUE(arb_->Arbitrate().ok);
+    arb_->GetLastCommand(cmd);
+    EXPECT_EQ(cmd.transitionMs, kSafeStateTransitionMs);
+
+    BeatAll();
+    clock.AdvanceAfter(2U, kSafeStateTransitionMs + 1U);
+    EXPECT_EQ(arb_->Arbitrate().error, ErrorCode::kTimeout);
+    EXPECT_EQ(arb_->GetCurrentState(), SafeState::kFullOperation);
+
+    // A clock set back during the transition is no duration of 49 days.
+    ASSERT_TRUE(Fault(SensorDomain::kCamera).ok);
+    clock.AdvanceAfter(2U, -30);
+    EXPECT_TRUE(arb_->Arbitrate().ok);
+    arb_->GetLastCommand(cmd);
+    EXPECT_EQ(cmd.transitionMs, 0U);
 }
 
 TEST_F(SafetyArbitratorTest, T13_FullOperationSpeedCapIs130) {
@@ -727,6 +901,16 @@ TEST_F(SafetyArbitratorTest, T15_RequestNeverReleasesTheEmergencyStop) {
     EXPECT_EQ(ArbitrateAndGetState(), SafeState::kEmergencyStop);
     EXPECT_TRUE(arb_->RequestMinimumState(SafeState::kFullOperation).ok);
     EXPECT_EQ(ArbitrateAndGetState(), SafeState::kEmergencyStop);
+}
+
+TEST_F(SafetyArbitratorTest, T15_ADamagedRequestStopsTheVehicle) {
+    BeatAll();
+    (arb_->*MemberOf(RequestedState{})).store(0x7FU); // no value of SafeState
+    EXPECT_TRUE(arb_->Arbitrate().ok);
+    SafeStateCommand cmd{};
+    arb_->GetLastCommand(cmd);
+    EXPECT_FLOAT_EQ(cmd.maxSpeedKph, 0.0F);
+    EXPECT_FLOAT_EQ(cmd.maxDecelMps2, kMaxLongitudinalDecelMps2);
 }
 
 TEST_F(SafetyArbitratorTest, T15_InvalidRequestKeepsThePreviousOne) {

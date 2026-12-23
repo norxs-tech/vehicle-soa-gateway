@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Report date | 2026-12-22 |
+| Report date | 2026-12-23 |
 | Source under test | `include/` (9 headers) and `src/` (8 translation units) |
 | Build configuration | GCC, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -fno-exceptions -fno-rtti`, C++14, host build |
 | Test framework | GoogleTest |
@@ -13,10 +13,10 @@
 
 | Suite | Executable | Cases | Passed | Failed |
 |---|---|---|---|---|
-| SoaServiceManager, IamSecurityController, IpcBridge, RateLimiter, DdsQosPolicy, DeadSubscriberMonitor, Result types | `soa_gateway_tests` | 68 | **68** | 0 |
-| HseAdapter against a simulated messaging unit | `soa_gateway_tests` | 10 | **10** | 0 |
-| SafetyArbitrator: degradation matrix, timeouts, emergency stop, external request, delivery of commands, range checks | `safety_arbitrator_tests` | 64 | **64** | 0 |
-| **Total** | | **142** | **142** | **0** |
+| SoaServiceManager, IamSecurityController, IpcBridge, RateLimiter, DdsQosPolicy, DeadSubscriberMonitor, Result types | `soa_gateway_tests` | 105 | **105** | 0 |
+| HseAdapter against a simulated messaging unit | `soa_gateway_tests` | 14 | **14** | 0 |
+| SafetyArbitrator: degradation matrix, timeouts, emergency stop, external request, delivery of commands, range checks | `safety_arbitrator_tests` | 76 | **76** | 0 |
+| **Total** | | **195** | **195** | **0** |
 
 The tests also pass with AddressSanitizer and UndefinedBehaviorSanitizer. CI stores the
 GoogleTest XML reports as workflow artifacts on every push.
@@ -45,16 +45,18 @@ UndefinedBehaviorSanitizer. It checks these properties:
 Seven faults put into the code on purpose, each of them violating one of these properties, are
 all found.
 
-## 2. Structural Coverage (gcovr, GCC `--coverage`, host build)
+## 2. Structural Coverage (host build)
 
-| Metric | Result |
-|---|---|
-| Line coverage | **93.1 %** (1028 / 1104) |
-| Function coverage | **98.3 %** (117 / 119) |
-| Branch coverage | **82.5 %** (448 / 543) |
+| Metric | Tool | Result |
+|---|---|---|
+| Line coverage | gcovr | **99.8 %** (1103 / 1105) |
+| Function coverage | gcovr | **100 %** (119 / 119) |
+| Branch coverage | gcovr | **99.3 %** (539 / 543) |
+| MC/DC, decisions with several conditions | Clang 18 | **55 of 55** conditions |
+| Decisions with one condition, true and false | Clang 18 | **202 of 206** |
 
-Most uncovered lines are error returns that need a call before `Init()`, a failing system
-clock or a timeout of several seconds. MC/DC has not been measured.
+The [coverage record](coverage-record.md) gives the reason for the four open decisions and lists
+the cases that need fault injection.
 
 ## 3. Static Analysis
 
@@ -87,6 +89,7 @@ cmake --build build --parallel
 ./build/soa_gateway_tests && ./build/safety_arbitrator_tests
 gcovr --root . --filter 'src/' --filter 'include/' \
       --exclude-unreachable-branches --print-summary build
+python3 tools/check_mcdc.py    # needs Clang 18 and LLVM 18
 ```
 
 (c) 2026 norxs Technology LLC

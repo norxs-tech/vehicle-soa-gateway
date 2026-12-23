@@ -34,8 +34,9 @@ listed under [Status and limitations](#status-and-limitations).
 
 | Check | Result (host build) |
 |-------|--------|
-| Unit tests (GoogleTest, ASan and UBSan) | **142 of 142 passed** |
-| Line / function / branch coverage | **93.1 % / 98.3 % / 82.5 %** (gcovr) |
+| Unit tests (GoogleTest, ASan and UBSan) | **195 of 195 passed** |
+| Line / function / branch coverage | **99.8 % / 100 % / 99.3 %** (gcovr) |
+| MC/DC | **55 of 55** conditions in decisions with several conditions; of the decisions with one condition, 202 of 206 have been true and false. The [coverage record](docs/coverage-record.md) gives the reason for the others |
 | E2E Profile 5 | CRC check value 0x29B1 and the example vector of PRS_E2EProtocol |
 | cppcheck (`--enable=all`) | 0 findings |
 | GCC `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` | 0 warnings |
@@ -99,8 +100,8 @@ All symbols are in the namespace `norxs::soa`.
 - The slot layout of `IpcBridge` is that of this repository. The
   [safety-supervisor](https://github.com/norxs-tech/safety-supervisor) uses its own frame
   layout; the integrator selects one layout for both sides.
-- Structural coverage is measured as line, function and branch coverage. MC/DC has not
-  been measured. There is no safety case and no certification for this code.
+- Coverage and MC/DC are measured on the host with tools that are not qualified. There is no
+  safety case and no certification for this code.
 
 ## Build and test
 
@@ -127,6 +128,7 @@ ctest --test-dir build --output-on-failure
 |---|---|
 | [Architecture](docs/architecture.md) | Data flow, concurrency, E2E protocol, memory layout |
 | [Verification report](docs/verification-report.md) | Tests, coverage, fuzzing, static analysis |
+| [Coverage record](docs/coverage-record.md) | MC/DC, open decisions and their reasons |
 | [ISO/IEC 5230](docs/compliance/openchain-iso5230.md) | License compliance |
 | [ISO/IEC 18974](docs/compliance/openchain-iso18974.md) | Security assurance |
 | [NIST CSF 2.0](docs/compliance/nist-csf.md) | Mapping to the framework |

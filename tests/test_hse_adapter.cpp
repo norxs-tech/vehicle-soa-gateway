@@ -17,6 +17,7 @@
 #include <cstring>
 
 #include "HseAdapter.hpp"
+#include "test_clock.hpp"
 
 using namespace norxs::soa;
 
@@ -34,10 +35,10 @@ public:
 
     std::uint32_t Read(std::uintptr_t offset) noexcept override {
         if (offset == kMuFsr) { return status | (busy ? kChannel : 0U); }
-        if (offset == kMuTsr) { return kChannel; }
+        if (offset == kMuTsr) { return full ? 0U : kChannel; }
         if (offset == kMuRsr) { return pending ? kChannel : 0U; }
         if (offset == kMuRr0 + 4U * kHseServiceChannel) {
-            pending = false;
+            pending = stuck;
             return answer;
         }
         return 0U;
@@ -59,6 +60,9 @@ public:
     std::uint32_t requests{ 0U };
     std::uint32_t randomLength{ 0U };
     bool busy{ false };
+    bool full{ false };   ///< The transmit register still holds a request
+    bool stuck{ false };  ///< The receive register cannot be emptied
+    bool wrongLength{ false };
     bool pending{ false };
     bool silent{ false };
 
@@ -103,6 +107,7 @@ private:
         EXPECT_EQ(length, 16U);
         if (mem_.descriptor[10U] == 1U) {
             std::memcpy(At(52U), tag, sizeof(tag));
+            if (wrongLength) { At(44U)[0U] = 8U; }
             return 0x55A5AA33U;
         }
         EXPECT_EQ(mem_.descriptor[10U], kIds.directionVerify);
@@ -183,6 +188,56 @@ TEST_F(HseAdapterTest, BusyChannelIsLeftAlone) {
               ErrorCode::kQueueFull);
     EXPECT_EQ(mu_.requests, 0U);
     EXPECT_EQ(mem_.descriptor[0U], 0x77U);
+}
+
+TEST_F(HseAdapterTest, EachSignOfAnOpenRequestIsEnough) {
+    std::uint8_t out[8U]{};
+    for (bool SimulatedHse::*const sign :
+         { &SimulatedHse::busy, &SimulatedHse::full, &SimulatedHse::stuck }) {
+        mem_.descriptor.fill(0x77U);
+        mu_.*sign   = true;
+        mu_.pending = mu_.stuck;
+        EXPECT_EQ(hse_.VerifyMac(message_, sizeof(message_), key_, mac_).error,
+                  ErrorCode::kQueueFull);
+        mac_.bytes.fill(0xEEU);
+        EXPECT_EQ(hse_.GenerateMac(message_, sizeof(message_), key_, mac_).error,
+                  ErrorCode::kQueueFull);
+        EXPECT_EQ(mac_.bytes, HseMacBuffer{}.bytes);
+        EXPECT_EQ(hse_.GenerateRandom(out, sizeof(out)).error, ErrorCode::kQueueFull);
+        EXPECT_EQ(mu_.requests, 0U);
+        EXPECT_EQ(mem_.descriptor[0U], 0x77U);
+        mu_.*sign   = false;
+        mu_.pending = false;
+        EXPECT_TRUE(hse_.GenerateMac(message_, sizeof(message_), key_, mac_).ok);
+        mu_.requests = 0U;
+    }
+}
+
+TEST_F(HseAdapterTest, AMacOfAnotherLengthIsNotUsed) {
+    mu_.wrongLength = true;
+    EXPECT_EQ(hse_.GenerateMac(message_, sizeof(message_), key_, mac_).error,
+              ErrorCode::kE2eViolation);
+    EXPECT_EQ(mac_.bytes, HseMacBuffer{}.bytes);
+}
+
+TEST_F(HseAdapterTest, NoRandomNumberWithoutAnAnswer) {
+    std::uint8_t out[8U]{};
+    mem_.output.fill(0x99U);
+    mu_.forced = 0xA5AA5317U;
+    EXPECT_EQ(hse_.GenerateRandom(out, sizeof(out)).error, ErrorCode::kE2eViolation);
+    EXPECT_EQ(out[0U], 0U);
+    EXPECT_EQ(mem_.output[0U], 0U);
+}
+
+TEST_F(HseAdapterTest, TheWaitEndsAlsoIfTheClockStandsStillOrFails) {
+    ManualClock clock;
+    mu_.silent = true;
+    EXPECT_EQ(hse_.VerifyMac(message_, sizeof(message_), key_, mac_).error,
+              ErrorCode::kTimeout);
+    clock.SetFailing(true);
+    EXPECT_EQ(hse_.VerifyMac(message_, sizeof(message_), key_, mac_).error,
+              ErrorCode::kTimeout);
+    EXPECT_EQ(mu_.requests, 2U);
 }
 
 TEST_F(HseAdapterTest, OtherResponseCodesAreErrors) {

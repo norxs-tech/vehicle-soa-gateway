@@ -5,7 +5,7 @@
   "name": "norxs-soa-gateway-2.1.2",
   "documentNamespace": "https://norxs.com/spdx/norxs-soa-gateway-2.1.2",
   "creationInfo": {
-    "created": "2026-12-22T14:23:39Z",
+    "created": "2026-12-23T20:14:25Z",
     "creators": [
       "Organization: norxs Technology LLC",
       "Tool: tools/generate_sbom.py"
@@ -31,7 +31,7 @@
       "downloadLocation": "https://github.com/norxs-tech/autosar-soa-gateway",
       "filesAnalyzed": true,
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "1ff30a1c1c13478cff6912a63a2cee6dbb04259e"
+        "packageVerificationCodeValue": "6e8a655c8ca9fab7d424de277cc0e61a720a000a"
       },
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",
       "licenseDeclared": "LicenseRef-norxs-RI-1.0",
@@ -83,11 +83,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "ed9f6c5c757fd4d59f70ad580c493943071916e8"
+          "checksumValue": "8bbfbb074642adcdd9603ff8a3e9edb18310d3dc"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "bdbab7a9aa47007eaf171586c9905351b0c974373216535c298580f3751b0779"
+          "checksumValue": "e97e5c99a1c7335266eb4ca3f3e8eb073d52f9188429f348d441ad9db110ba2f"
         }
       ],
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",

@@ -3,6 +3,16 @@
 All notable changes are listed here. The versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- 53 unit tests. Among them are those for the 18 conditions that did not have MC/DC, for the calls
+  before `Init()`, for full tables, and for faults in the tables of the modules.
+- `tests/test_clock.cpp`: the tests set the time, also to a clock that runs backwards or fails.
+- `tools/check_mcdc.py` and the CI job `mcdc`: MC/DC with Clang 18, open decisions in
+  `docs/coverage-record.md`.
+
 ## [2.1.2] - 2026-12-22
 
 - License: compiling and running the software for evaluation is permitted.

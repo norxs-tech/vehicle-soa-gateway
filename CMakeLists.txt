@@ -85,6 +85,7 @@ if(BUILD_TESTS)
     add_executable(soa_gateway_tests
         tests/test_soa_gateway.cpp
         tests/test_hse_adapter.cpp
+        tests/test_clock.cpp
     )
 
     target_include_directories(soa_gateway_tests
@@ -173,6 +174,7 @@ install(DIRECTORY include/ DESTINATION include/norxs_soa)
 if(BUILD_TESTS)
     add_executable(safety_arbitrator_tests
         tests/test_safety_arbitrator.cpp
+        tests/test_clock.cpp
     )
     target_include_directories(safety_arbitrator_tests
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include

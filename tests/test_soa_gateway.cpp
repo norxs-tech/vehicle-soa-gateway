@@ -35,6 +35,8 @@
 #include "RateLimiter.hpp"
 #include "DdsQosPolicy.hpp"
 #include "DeadSubscriberMonitor.hpp"
+#include "fault_injection.hpp"
+#include "test_clock.hpp"
 
 using namespace norxs::soa;
 
@@ -74,6 +76,31 @@ alignas(64) static std::array<std::uint8_t, sizeof(IpcRingBuffer)> g_sram{};
 static IpcRingBuffer* SramPtr() noexcept {
     return reinterpret_cast<IpcRingBuffer*>(g_sram.data());
 }
+
+// Private members in which the tests place a fault
+struct SubscriberTable {
+    using Type = std::array<SubscriberEntry, kMaxSubscribers> SoaServiceManager::*;
+    friend Type MemberOf(SubscriberTable) noexcept;
+};
+template struct ExposeMember<SubscriberTable, &SoaServiceManager::subscribers_>;
+
+struct DeadlineTable {
+    using Type = std::array<DeadlineState, kMaxQosProfiles> DdsQosEnforcer::*;
+    friend Type MemberOf(DeadlineTable) noexcept;
+};
+template struct ExposeMember<DeadlineTable, &DdsQosEnforcer::deadlines_>;
+
+struct LivenessTable {
+    using Type = std::array<LivenessEntry, kMaxMonitoredSubs> DeadSubscriberMonitor::*;
+    friend Type MemberOf(LivenessTable) noexcept;
+};
+template struct ExposeMember<LivenessTable, &DeadSubscriberMonitor::entries_>;
+
+struct LostAuditEntriesCount {
+    using Type = std::atomic<std::uint32_t> IamSecurityController::*;
+    friend Type MemberOf(LostAuditEntriesCount) noexcept;
+};
+template struct ExposeMember<LostAuditEntriesCount, &IamSecurityController::auditLost_>;
 
 // =============================================================================
 // TEST SUITE 1: SoaServiceManager
@@ -211,6 +238,89 @@ TEST_F(SoaServiceManagerTest, EventWithNoMatchingSubscriberIsIgnored) {
     EXPECT_EQ(g_callbackCount, 0U);
 }
 
+TEST_F(SoaServiceManagerTest, InstancesOfOneServiceAreIndependent) {
+    ASSERT_TRUE(mgr_.RegisterService(MakeDesc(0x0101U, 0x0001U, "FrontLidar")).ok);
+    EXPECT_FALSE(mgr_.FindService(0x0101U, 0x0002U).ok);
+    ASSERT_TRUE(mgr_.RegisterService(MakeDesc(0x0101U, 0x0002U, "RearLidar")).ok);
+    ASSERT_TRUE(mgr_.OfferService(0x0101U, 0x0002U).ok);
+    EXPECT_EQ(mgr_.FindService(0x0101U, 0x0001U).value->state, ServiceState::kDown);
+    EXPECT_EQ(mgr_.FindService(0x0101U, 0x0002U).value->state, ServiceState::kAvailable);
+    EXPECT_STREQ(mgr_.FindService(0x0101U, 0x0002U).value->name, "RearLidar");
+}
+
+TEST_F(SoaServiceManagerTest, AnOfferDoesNotInterruptTheStop) {
+    ASSERT_TRUE(mgr_.RegisterService(MakeDesc(0x0101U, 0x0001U, "BrakeService")).ok);
+    ServiceDescriptor const* const service = mgr_.FindService(0x0101U, 0x0001U).value;
+    ASSERT_TRUE(mgr_.OfferService(0x0101U, 0x0001U).ok);
+    EXPECT_TRUE(mgr_.OfferService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kAvailable);
+    ASSERT_TRUE(mgr_.StopService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kStopping);
+    // The StopOffer has not been sent yet.
+    EXPECT_TRUE(mgr_.OfferService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kStopping);
+    ASSERT_TRUE(mgr_.StopService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kDown);
+    // Stopping a service that is down changes nothing.
+    EXPECT_TRUE(mgr_.StopService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kDown);
+}
+
+TEST_F(SoaServiceManagerTest, ARequestedServiceCanBeOffered) {
+    ASSERT_TRUE(mgr_.RegisterService(MakeDesc(0x0101U, 0x0001U, "BrakeService")).ok);
+    // No function of the manager sets this state yet.
+    ServiceDescriptor const* const service = mgr_.FindService(0x0101U, 0x0001U).value;
+    const_cast<ServiceDescriptor*>(service)->state = ServiceState::kRequested;
+    EXPECT_TRUE(mgr_.OfferService(0x0101U, 0x0001U).ok);
+    EXPECT_EQ(service->state, ServiceState::kAvailable);
+}
+
+TEST_F(SoaServiceManagerTest, ASubscriberGetsOnlyItsOwnEvent) {
+    g_callbackCount = 0U;
+    ASSERT_TRUE(mgr_.Subscribe(0x0101U, 0x0010U, TestHandler).ok);
+    ASSERT_TRUE(mgr_.PublishEvent(MakeEvent(0x0101U, 0x0011U, 1U)).ok); // same service
+    ASSERT_TRUE(mgr_.PublishEvent(MakeEvent(0x0102U, 0x0010U, 1U)).ok); // same number
+    mgr_.ProcessEvents();
+    EXPECT_EQ(g_callbackCount, 0U);
+    ASSERT_TRUE(mgr_.PublishEvent(MakeEvent(0x0101U, 0x0010U, 1U)).ok);
+    mgr_.ProcessEvents();
+    EXPECT_EQ(g_callbackCount, 1U);
+}
+
+TEST_F(SoaServiceManagerTest, ALostHandlerIsNotCalled) {
+    g_callbackCount = 0U;
+    ASSERT_TRUE(mgr_.Subscribe(0x0101U, 0x0010U, TestHandler).ok);
+    ASSERT_TRUE(mgr_.Subscribe(0x0101U, 0x0010U, TestHandler).ok);
+    (mgr_.*MemberOf(SubscriberTable{}))[0U].handler = nullptr;
+    ASSERT_TRUE(mgr_.PublishEvent(MakeEvent(0x0101U, 0x0010U, 1U)).ok);
+    mgr_.ProcessEvents();
+    EXPECT_EQ(g_callbackCount, 1U); // the second entry
+}
+
+TEST_F(SoaServiceManagerTest, SubscriberTableFull) {
+    for (std::uint8_t i = 0U; i < kMaxSubscribers; ++i) {
+        ASSERT_TRUE(mgr_.Subscribe(0x0101U, i, TestHandler).ok);
+    }
+    EXPECT_EQ(mgr_.Subscribe(0x0101U, 0x0100U, TestHandler).error, ErrorCode::kSubscriberFull);
+}
+
+TEST_F(SoaServiceManagerTest, UnknownServiceIsReported) {
+    EXPECT_EQ(mgr_.StopService(0x0101U, 0x0001U).error, ErrorCode::kServiceNotFound);
+    EXPECT_EQ(mgr_.FindService(0x0101U, 0x0001U).error, ErrorCode::kServiceNotFound);
+}
+
+TEST(SoaServiceManagerLifecycle, NothingWorksBeforeInit) {
+    g_callbackCount = 0U;
+    SoaServiceManager mgr;
+    EXPECT_EQ(mgr.RegisterService(MakeDesc(1U, 1U, "x")).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mgr.OfferService(1U, 1U).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mgr.StopService(1U, 1U).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mgr.Subscribe(1U, 1U, TestHandler).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mgr.PublishEvent(MakeEvent(1U, 1U, 1U)).error, ErrorCode::kNotInitialized);
+    mgr.ProcessEvents();
+    EXPECT_EQ(g_callbackCount, 0U);
+}
+
 // =============================================================================
 // TEST SUITE 2: IamSecurityController
 // =============================================================================
@@ -323,6 +433,66 @@ TEST_F(IamSecurityControllerTest, FloodDoesNotEraseTheAuditLog) {
 
 TEST_F(IamSecurityControllerTest, DoubleInitFails) {
     EXPECT_FALSE(iam_.Init().ok);
+}
+
+TEST_F(IamSecurityControllerTest, RolesAreUniqueAndLimited) {
+    Role role{}; // number 1 is taken by the fixture
+    role.roleId = 1U;
+    EXPECT_EQ(iam_.RegisterRole(role).error, ErrorCode::kAlreadyRegistered);
+    for (std::uint8_t i = 2U; i <= kMaxRoles; ++i) {
+        role.roleId = i;
+        ASSERT_TRUE(iam_.RegisterRole(role).ok);
+    }
+    role.roleId = 200U;
+    EXPECT_EQ(iam_.RegisterRole(role).error, ErrorCode::kRegistryFull);
+}
+
+TEST_F(IamSecurityControllerTest, PolicyTableFull) {
+    PolicyEntry p{};
+    for (std::uint8_t i = 1U; i < kMaxPolicies; ++i) {
+        p.principalId = i;
+        ASSERT_TRUE(iam_.AddPolicy(p).ok);
+    }
+    EXPECT_EQ(iam_.AddPolicy(p).error, ErrorCode::kRegistryFull);
+}
+
+TEST_F(IamSecurityControllerTest, TheAuditLogCanBeReadInParts) {
+    for (std::uint32_t i = 0U; i < 3U; ++i) {
+        (void)iam_.Authorise(0xBAD00000U + i, 0x0101U, 1U, AccessAction::kRead);
+    }
+    std::array<AuditEntry, 3U> out{};
+    EXPECT_EQ(iam_.DrainAuditLog(out.data(), 2U), 2U);
+    EXPECT_EQ(out[1U].principalId, 0xBAD00001U);
+    EXPECT_EQ(out[2U].principalId, 0U); // untouched
+    EXPECT_EQ(iam_.DrainAuditLog(out.data(), 2U), 1U);
+    EXPECT_EQ(out[0U].principalId, 0xBAD00002U);
+}
+
+TEST_F(IamSecurityControllerTest, TheCountOfLostEntriesDoesNotWrap) {
+    (iam_.*MemberOf(LostAuditEntriesCount{})).store(0xFFFFFFFEU);
+    for (std::uint32_t i = 0U; i < (kMaxAuditLogEntries + 5U); ++i) {
+        (void)iam_.Authorise(0xBAD00001U, 0x0101U, 1U, AccessAction::kRead);
+    }
+    EXPECT_EQ(iam_.LostAuditEntries(), 0xFFFFFFFFU);
+}
+
+TEST_F(IamSecurityControllerTest, AccessIsDecidedAndLoggedWithoutAClock) {
+    ManualClock clock;
+    std::array<AuditEntry, 2U> out{};
+    EXPECT_TRUE(iam_.Authorise(0xADA50001U, 0x0101U, 1U, AccessAction::kRead).ok);
+    clock.SetFailing(true);
+    EXPECT_FALSE(iam_.Authorise(0xBAD00001U, 0x0101U, 1U, AccessAction::kRead).ok);
+    ASSERT_EQ(iam_.DrainAuditLog(out.data(), 2U), 2U);
+    EXPECT_EQ(out[0U].timestampNs, 3600000000000ULL);
+    EXPECT_EQ(out[1U].timestampNs, 0U);
+    EXPECT_EQ(out[1U].result, AuditResult::kDenied);
+}
+
+TEST(IamSecurityControllerLifecycle, NothingIsGrantedBeforeInit) {
+    IamSecurityController iam;
+    EXPECT_EQ(iam.RegisterRole(Role{}).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(iam.AddPolicy(PolicyEntry{}).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(iam.Authorise(1U, 1U, 1U, AccessAction::kRead).error, ErrorCode::kNotInitialized);
 }
 
 // =============================================================================
@@ -478,6 +648,20 @@ TEST_F(IpcBridgeTest, DamagedControlBlockIsNotUsedAsIndex) {
     EXPECT_TRUE(bridge_->Send(MakeEvent(0x0101U, 1U, 4U)).ok);
 }
 
+TEST_F(IpcBridgeTest, SecondInitKeepsTheQueue) {
+    ASSERT_TRUE(bridge_->Send(MakeEvent(0x0101U, 0x0001U, 1U)).ok);
+    EXPECT_EQ(bridge_->Init().error, ErrorCode::kAlreadyRegistered);
+    EXPECT_EQ(SramPtr()->head, 1U);
+    EXPECT_EQ(SramPtr()->slots[0U].serviceId, 0x0101U);
+}
+
+TEST(IpcBridgeLifecycle, NothingIsSentBeforeInit) {
+    g_sram.fill(0U);
+    IpcBridge bridge{ SramPtr() };
+    EXPECT_EQ(bridge.Send(MakeEvent(1U, 1U, 1U)).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(SramPtr()->head, 0U);
+}
+
 // CRC-16 of AUTOSAR SWS_CRCLibrary (Crc_CalculateCRC16)
 TEST(IpcBridgeCrcTest, Crc16CheckValue) {
     std::array<std::uint8_t, 9U> const data{{ 0x31U, 0x32U, 0x33U, 0x34U, 0x35U,
@@ -499,6 +683,18 @@ TEST(IpcBridgeCrcTest, Profile5ExampleOfTheSpecification) {
     EXPECT_EQ(crc >> 8U,   0xCAU);
     // A message of another channel has another Data ID and is rejected.
     EXPECT_NE(IpcBridge::ComputeProfile5Crc(element.data(), element.size(), 0x1235U), crc);
+}
+
+TEST(IpcBridgeCrcTest, Profile5WithoutDataCoversOnlyTheDataId) {
+    std::array<std::uint8_t, 2U> const id{{ 0x34U, 0x12U }};
+    std::uint16_t const expected = IpcBridge::ComputeCrc16(id.data(), id.size());
+    std::array<std::uint8_t, 3U> const element{{ 0xAAU, 0xBBU, 0xCCU }};
+    EXPECT_EQ(IpcBridge::ComputeProfile5Crc(nullptr, 8U, 0x1234U), expected);
+    // The first two bytes are the place of the CRC itself.
+    for (std::size_t length = 0U; length <= 2U; ++length) {
+        EXPECT_EQ(IpcBridge::ComputeProfile5Crc(element.data(), length, 0x1234U), expected);
+    }
+    EXPECT_NE(IpcBridge::ComputeProfile5Crc(element.data(), 3U, 0x1234U), expected);
 }
 
 // =============================================================================
@@ -579,6 +775,107 @@ TEST_F(RateLimiterTest, EvictIdleFreesSlot) {
     // and count is stable when not idle.
     rl_.EvictIdle();
     EXPECT_GE(rl_.ActiveSourceCount(), 0U); // May or may not evict depending on clock
+}
+
+TEST(RateLimiterTime, OnlyASourceIdleForLongerThanTheLimitIsEvicted) {
+    ManualClock clock;
+    RateLimiter rl;
+    ASSERT_TRUE(rl.Init().ok);
+    ASSERT_TRUE(rl.Admit(0x1111U).ok);
+    clock.Advance(1);
+    ASSERT_TRUE(rl.Admit(0x2222U).ok);
+    clock.Advance(static_cast<std::int64_t>(kSourceEvictAfterMs) - 1);
+    rl.EvictIdle();
+    EXPECT_EQ(rl.ActiveSourceCount(), 2U); // the first one is idle for exactly the limit
+    clock.Advance(1);
+    rl.EvictIdle();
+    RateLimiterStats stats{};
+    EXPECT_FALSE(rl.GetStats(0x1111U, stats));
+    EXPECT_TRUE(rl.GetStats(0x2222U, stats));
+    EXPECT_EQ(rl.ActiveSourceCount(), 1U);
+}
+
+TEST(RateLimiterTime, AFullTableHasRoomAgainAfterTheEviction) {
+    ManualClock clock;
+    RateLimiter rl;
+    ASSERT_TRUE(rl.Init().ok);
+    for (std::uint32_t i = 0U; i < kMaxTrackedSources; ++i) {
+        ASSERT_TRUE(rl.Admit(0x1000U + i).ok);
+    }
+    EXPECT_EQ(rl.Admit(0x2000U).error, ErrorCode::kRegistryFull);
+    clock.Advance(static_cast<std::int64_t>(kSourceEvictAfterMs) + 1);
+    rl.EvictIdle();
+    EXPECT_EQ(rl.ActiveSourceCount(), 0U);
+    EXPECT_TRUE(rl.Admit(0x2000U).ok);
+}
+
+TEST(RateLimiterTime, TokensReturnWithTheTimeUpToTheCapacity) {
+    ManualClock clock;
+    RateLimiter rl;
+    RateLimiterStats stats{};
+    ASSERT_TRUE(rl.Init().ok);
+    for (std::int32_t i = 0; i < kBurstCapacity; ++i) {
+        ASSERT_TRUE(rl.Admit(0x1111U).ok);
+    }
+    auto const tokensAfter = [&](std::int64_t ms) {
+        clock.Advance(ms);
+        rl.RefillAll();
+        EXPECT_TRUE(rl.GetStats(0x1111U, stats));
+        return stats.tokens;
+    };
+    EXPECT_EQ(tokensAfter(0), 0);
+    EXPECT_EQ(tokensAfter(1), kRefillRatePerMs);
+    EXPECT_EQ(tokensAfter(2), 3 * kRefillRatePerMs);
+    EXPECT_EQ(tokensAfter(2), kBurstCapacity);
+    // So long that the product of time and rate does not fit into 32 bits
+    ASSERT_TRUE(rl.Admit(0x1111U).ok);
+    EXPECT_EQ(tokensAfter(600000000), kBurstCapacity);
+}
+
+TEST(RateLimiterTime, AClockSetBackNeitherEvictsNorRefills) {
+    ManualClock clock;
+    RateLimiter rl;
+    RateLimiterStats stats{};
+    ASSERT_TRUE(rl.Init().ok);
+    ASSERT_TRUE(rl.Admit(0x1111U).ok);
+    clock.Advance(-1000);
+    rl.EvictIdle();
+    rl.RefillAll();
+    ASSERT_TRUE(rl.GetStats(0x1111U, stats));
+    EXPECT_EQ(stats.tokens, kBurstCapacity - 1);
+}
+
+TEST(RateLimiterTime, AFailingClockGivesNoNewTokens) {
+    ManualClock clock;
+    RateLimiter rl;
+    ASSERT_TRUE(rl.Init().ok);
+    for (std::int32_t i = 0; i < kBurstCapacity; ++i) {
+        ASSERT_TRUE(rl.Admit(0x1111U).ok);
+    }
+    clock.SetFailing(true);
+    rl.RefillAll();
+    EXPECT_EQ(rl.Admit(0x1111U).error, ErrorCode::kQueueFull);
+}
+
+TEST_F(RateLimiterTest, StatisticsBelongToTheSource) {
+    RateLimiterStats stats{};
+    ASSERT_TRUE(rl_.Admit(0x1111U).ok);
+    EXPECT_FALSE(rl_.GetStats(0x2222U, stats));
+    ASSERT_TRUE(rl_.Admit(0x2222U).ok);
+    ASSERT_TRUE(rl_.Admit(0x2222U).ok);
+    ASSERT_TRUE(rl_.GetStats(0x2222U, stats));
+    EXPECT_EQ(stats.sourceId, 0x2222U);
+    EXPECT_EQ(stats.passCount, 2U);
+    ASSERT_TRUE(rl_.GetStats(0x1111U, stats));
+    EXPECT_EQ(stats.passCount, 1U);
+}
+
+TEST(RateLimiterLifecycle, NothingIsAdmittedBeforeInit) {
+    RateLimiter rl;
+    EXPECT_EQ(rl.Admit(1U).error, ErrorCode::kNotInitialized);
+    rl.RefillAll();
+    rl.EvictIdle();
+    EXPECT_EQ(rl.ActiveSourceCount(), 0U);
 }
 
 TEST_F(RateLimiterTest, DoubleInitFails) {
@@ -669,6 +966,92 @@ TEST_F(DdsQosEnforcerTest, SilentTopicDoesNotHideOthers) {
     EXPECT_EQ(qos_.GetViolationCount(0x7002U).value, 2U);
 }
 
+static DdsQosProfile MakeProfile(std::uint32_t topicId, std::uint32_t deadlineMs) noexcept {
+    DdsQosProfile p{};
+    p.topicId    = topicId;
+    p.deadlineMs = deadlineMs;
+    return p;
+}
+
+TEST(DdsQosTime, ADeadlineIsMissedOnlyAfterItsTime) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
+    clock.Advance(50);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    EXPECT_EQ(late, kInvalidTopicId);
+    clock.Advance(1);
+    EXPECT_EQ(qos.CheckDeadlines(late).error, ErrorCode::kTimeout);
+    EXPECT_EQ(late, 0x7001U);
+    ASSERT_TRUE(qos.ValidateSample(0x7001U, 8U).ok);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 1U);
+}
+
+TEST(DdsQosTime, ATopicWithoutADeadlineIsNeverLate) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, kDeadlineInfiniteMs)).ok);
+    clock.Advance(static_cast<std::int64_t>(kDeadlineInfiniteMs) + 1000);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 0U);
+}
+
+TEST(DdsQosTime, AClockSetBackIsNoMissedDeadline) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
+    clock.Advance(-1000);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    // A failing clock is read as time 0. The deadlines are not supervised meanwhile.
+    clock.SetFailing(true);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 0U);
+}
+
+TEST(DdsQosTime, AnInactiveEntryIsNotSupervised) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7002U, 50U)).ok);
+    // Registered topics are always active: there is no function that removes one.
+    (qos.*MemberOf(DeadlineTable{}))[0U].active = false;
+    clock.Advance(51);
+    EXPECT_FALSE(qos.CheckDeadlines(late).ok);
+    EXPECT_EQ(late, 0x7002U);
+    EXPECT_FALSE(qos.GetViolationCount(0x7001U).ok);
+    EXPECT_TRUE(qos.ValidateSample(0x7001U, 8U).ok);
+}
+
+TEST_F(DdsQosEnforcerTest, OnlyRegisteredTopicsHaveACounter) {
+    EXPECT_EQ(qos_.GetViolationCount(0x9999U).error, ErrorCode::kServiceNotFound);
+    // The free entries carry this number.
+    EXPECT_EQ(qos_.GetViolationCount(kInvalidTopicId).error, ErrorCode::kServiceNotFound);
+}
+
+TEST_F(DdsQosEnforcerTest, ProfileTableFull) {
+    for (std::uint32_t i = 1U; i < kMaxQosProfiles; ++i) {
+        ASSERT_TRUE(qos_.RegisterProfile(MakeProfile(i, 50U)).ok);
+    }
+    EXPECT_EQ(qos_.RegisterProfile(MakeProfile(0x9999U, 50U)).error, ErrorCode::kRegistryFull);
+}
+
+TEST(DdsQosLifecycle, NothingWorksBeforeInit) {
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    EXPECT_EQ(qos.RegisterProfile(MakeProfile(1U, 50U)).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(qos.ValidateSample(1U, 1U).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(qos.CheckDeadlines(late).error, ErrorCode::kNotInitialized);
+}
+
 TEST_F(DdsQosEnforcerTest, DoubleInitFails) {
     EXPECT_FALSE(qos_.Init().ok);
 }
@@ -753,6 +1136,81 @@ TEST_F(DeadSubscriberMonitorTest, TableFullFails) {
     auto r = mon_.Register(0x0200U, 0x0001U, OnDeadCallback);
     EXPECT_FALSE(r.ok);
     EXPECT_EQ(r.error, ErrorCode::kRegistryFull);
+}
+
+TEST_F(DeadSubscriberMonitorTest, EventsOfOneServiceAreIndependent) {
+    ASSERT_TRUE(mon_.Register(0x0101U, 0x0010U, OnDeadCallback).ok);
+    EXPECT_FALSE(mon_.RecordHeartbeat(0x0101U, 0x0011U).ok);
+    EXPECT_FALSE(mon_.Deregister(0x0101U, 0x0011U).ok);
+    EXPECT_TRUE(mon_.Register(0x0101U, 0x0011U, OnDeadCallback).ok);
+    EXPECT_EQ(mon_.GetStats().totalActive, 2U);
+}
+
+TEST_F(DeadSubscriberMonitorTest, ASilentSubscriberIsWarnedAboutAndThenRemoved) {
+    ManualClock clock;
+    ASSERT_TRUE(mon_.Register(0x0101U, 0x0010U, OnDeadCallback).ok);
+    clock.Advance(kHeartbeatIntervalMs);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    EXPECT_EQ(mon_.GetStats().totalAlive, 1U);
+    clock.Advance(1);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    EXPECT_EQ(mon_.GetStats().totalAlive, 0U);
+    EXPECT_EQ(mon_.GetStats().totalWarning, 1U);
+    clock.Advance(kDeadTimeoutMs - kHeartbeatIntervalMs - 1U);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U); // exactly the limit
+    EXPECT_EQ(g_deathCount, 0U);
+    clock.Advance(1);
+    EXPECT_EQ(mon_.ScanAndEvict(), 1U);
+    EXPECT_EQ(g_deathCount, 1U);
+    EXPECT_EQ(g_deadSvcId, 0x0101U);
+    EXPECT_EQ(g_deadEvtId, 0x0010U);
+    EXPECT_EQ(mon_.GetStats().totalActive, 0U);
+    EXPECT_EQ(mon_.GetStats().evictedTotal, 1U);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+}
+
+TEST_F(DeadSubscriberMonitorTest, AHeartbeatEndsTheWarning) {
+    ManualClock clock;
+    ASSERT_TRUE(mon_.Register(0x0101U, 0x0010U, OnDeadCallback).ok);
+    clock.Advance(kDeadTimeoutMs);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    EXPECT_EQ(mon_.GetStats().totalWarning, 1U);
+    ASSERT_TRUE(mon_.RecordHeartbeat(0x0101U, 0x0010U).ok);
+    EXPECT_EQ(mon_.GetStats().totalAlive, 1U);
+    clock.Advance(kHeartbeatIntervalMs);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    EXPECT_EQ(mon_.GetStats().totalAlive, 1U);
+}
+
+TEST_F(DeadSubscriberMonitorTest, AClockSetBackRemovesNobody) {
+    ManualClock clock;
+    ASSERT_TRUE(mon_.Register(0x0101U, 0x0010U, OnDeadCallback).ok);
+    clock.Advance(-1000);
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    clock.SetFailing(true); // read as time 0
+    EXPECT_EQ(mon_.ScanAndEvict(), 0U);
+    EXPECT_EQ(mon_.GetStats().totalAlive, 1U);
+}
+
+TEST_F(DeadSubscriberMonitorTest, ADamagedEntryIsCountedAndRemoved) {
+    ManualClock clock;
+    ASSERT_TRUE(mon_.Register(0x0101U, 0x0010U, OnDeadCallback).ok);
+    LivenessEntry& entry = (mon_.*MemberOf(LivenessTable{}))[0U];
+    entry.health.store(0x7FU); // no value of SubscriberHealth
+    EXPECT_EQ(mon_.GetStats().totalDead, 1U);
+    entry.onDead = nullptr;
+    clock.Advance(kDeadTimeoutMs + 1U);
+    EXPECT_EQ(mon_.ScanAndEvict(), 1U);
+    EXPECT_EQ(g_deathCount, 0U);
+    EXPECT_EQ(mon_.GetStats().totalActive, 0U);
+}
+
+TEST(DeadSubscriberMonitorLifecycle, NothingWorksBeforeInit) {
+    DeadSubscriberMonitor mon;
+    EXPECT_EQ(mon.Register(1U, 1U, OnDeadCallback).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mon.RecordHeartbeat(1U, 1U).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mon.Deregister(1U, 1U).error, ErrorCode::kNotInitialized);
+    EXPECT_EQ(mon.ScanAndEvict(), 0U);
 }
 
 TEST_F(DeadSubscriberMonitorTest, DoubleInitFails) {
