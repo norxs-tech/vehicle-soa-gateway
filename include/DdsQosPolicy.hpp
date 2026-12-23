@@ -164,7 +164,9 @@ public:
      *         its deadline increments its own violation counter.
      *
      * @param[out] outTopicId   First topic ID found in violation, or kInvalidTopicId.
-     * @return VoidResult::Ok() if all deadlines are met, Err(kTimeout) otherwise.
+     * @return VoidResult::Ok() if all deadlines are met, Err(kTimeout) otherwise. If the
+     *         clock fails, no deadline can be checked: the result is Err(kTimeout) with
+     *         kInvalidTopicId, and no topic counts a violation.
      */
     VoidResult CheckDeadlines(std::uint32_t& outTopicId) noexcept;
 

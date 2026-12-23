@@ -3,7 +3,12 @@
 All notable changes are listed here. The versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.2.2] - 2026-12-24
+
+### Fixed
+
+- `DdsQosEnforcer::CheckDeadlines()` reports `kTimeout` when the clock fails. Before, it reported that
+  all deadlines are met, although a silent topic could no longer be detected.
 
 ### Added
 
@@ -12,6 +17,14 @@ All notable changes are listed here. The versions follow
 - `tests/test_clock.cpp`: the tests set the time, also to a clock that runs backwards or fails.
 - `tools/check_mcdc.py` and the CI job `mcdc`: MC/DC with Clang 18, open decisions in
   `docs/coverage-record.md`.
+
+### Changed
+
+- The repository is called vehicle-soa-gateway. Its name was autosar-soa-gateway.
+- Terms for contributions in `CONTRIBUTING.md`: norxs may also pass contributions on under other
+  terms, including those of a commercial license.
+- `NOTICE`: trademarks, and the rights of others that the license does not cover.
+- The release workflow can also be started by hand; it then creates the tag of the version.
 
 ## [2.1.2] - 2026-12-22
 

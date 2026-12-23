@@ -2,7 +2,7 @@
 # (c) 2026 norxs Technology LLC. All rights reserved.
 
 cmake_minimum_required(VERSION 3.16)
-project(norxs_soa_gateway VERSION 2.1.2 LANGUAGES CXX)
+project(norxs_soa_gateway VERSION 2.2.2 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # AUTOSAR C++14 compliance flags

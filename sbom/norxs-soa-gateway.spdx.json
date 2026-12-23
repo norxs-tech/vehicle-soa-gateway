@@ -2,10 +2,10 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "norxs-soa-gateway-2.1.2",
-  "documentNamespace": "https://norxs.com/spdx/norxs-soa-gateway-2.1.2",
+  "name": "norxs-soa-gateway-2.2.2",
+  "documentNamespace": "https://norxs.com/spdx/norxs-soa-gateway-2.2.2",
   "creationInfo": {
-    "created": "2026-12-23T20:14:25Z",
+    "created": "2026-12-23T23:57:20Z",
     "creators": [
       "Organization: norxs Technology LLC",
       "Tool: tools/generate_sbom.py"
@@ -18,7 +18,7 @@
       "name": "norxs Reference Implementation License v1.0",
       "extractedText": "See LICENSE file in repository root. Proprietary source-available license; commercial use requires a separate agreement with norxs Technology LLC.",
       "seeAlsos": [
-        "https://github.com/norxs-tech/autosar-soa-gateway/blob/main/LICENSE"
+        "https://github.com/norxs-tech/vehicle-soa-gateway/blob/main/LICENSE"
       ]
     }
   ],
@@ -26,12 +26,12 @@
     {
       "name": "norxs-soa-gateway",
       "SPDXID": "SPDXRef-Package-soa-gateway",
-      "versionInfo": "2.1.2",
+      "versionInfo": "2.2.2",
       "supplier": "Organization: norxs Technology LLC",
-      "downloadLocation": "https://github.com/norxs-tech/autosar-soa-gateway",
+      "downloadLocation": "https://github.com/norxs-tech/vehicle-soa-gateway",
       "filesAnalyzed": true,
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "6e8a655c8ca9fab7d424de277cc0e61a720a000a"
+        "packageVerificationCodeValue": "1cbabe1f0b1ee0a65cd6b421443d077cfc0f3c1a"
       },
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",
       "licenseDeclared": "LicenseRef-norxs-RI-1.0",
@@ -83,11 +83,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "8bbfbb074642adcdd9603ff8a3e9edb18310d3dc"
+          "checksumValue": "5e898b39fbc51d5e826bcfd476f26162392b1194"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "e97e5c99a1c7335266eb4ca3f3e8eb073d52f9188429f348d441ad9db110ba2f"
+          "checksumValue": "17ec34a323ce87f2222a7fbc5f44666819f61622142bab137d992beac0532be6"
         }
       ],
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",
@@ -99,11 +99,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "9666b1b0a9b33c768bbedb4e4fa368b6a4d284cc"
+          "checksumValue": "b9b71b1c80b77900f86f29168f0c361cac705997"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "247aba7f36e81e546d1f2c2a1d217fb386fa3b97983ef3dcf4a22b841e98410f"
+          "checksumValue": "05881b6203c3c303be67e83785e2daea71387ce3dc78364598a487405a461cd7"
         }
       ],
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",
@@ -243,11 +243,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "73aca581aa3dde7de52b544845ab990d8e9ced89"
+          "checksumValue": "ff17501da3d9b01f5b5989eb97aff2bd96f2049a"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "2b5f95d65f2586f846ce2da5969f642c38258f1d5d414a8ec206c9b073b6a1fc"
+          "checksumValue": "c31835d89e5d963a6620803499a110c55e52c8f2b3011d3f460db354ba48281f"
         }
       ],
       "licenseConcluded": "LicenseRef-norxs-RI-1.0",

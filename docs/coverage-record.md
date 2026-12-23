@@ -3,10 +3,10 @@
 **Tools:** Clang 18, `-fcoverage-mcdc`, `tools/check_mcdc.py`
 **Scope:** `src/` and `include/`, unit tests on the host
 
-| Decisions | Version 2.1.2 | Now |
+| Decisions | Version 2.1.2 | Version 2.2.2 |
 |---|---:|---:|
 | With several conditions: conditions with MC/DC | 37 of 55 | **55 of 55** |
-| With one condition: true and false | 131 of 206 | **202 of 206** |
+| With one condition: true and false | 131 of 206 | **203 of 207** |
 
 CI runs the tool on every push. It fails if a condition is open that is not in the table below, and
 also if a decision of the table is complete.

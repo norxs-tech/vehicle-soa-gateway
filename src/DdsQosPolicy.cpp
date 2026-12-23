@@ -157,6 +157,11 @@ VoidResult DdsQosEnforcer::CheckDeadlines(std::uint32_t& outTopicId) noexcept {
     std::uint64_t const nowMs = GetMonotonicMs();
     outTopicId = kInvalidTopicId;
 
+    if (nowMs == 0U) {
+        // No time base: a missed deadline can no longer be detected.
+        return VoidResult::Err(ErrorCode::kTimeout);
+    }
+
     // Every topic is evaluated in every call, so that one topic that has been
     // silent for good does not hide the others.
     for (std::uint8_t i = 0U; i < profileCount_; ++i) {

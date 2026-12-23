@@ -1,10 +1,10 @@
-# Verification Report: norxs SOA Gateway v2.1.2
+# Verification Report: norxs SOA Gateway v2.2.2
 
 **norxs Technology LLC**
 
 | Item | Value |
 |---|---|
-| Report date | 2026-12-23 |
+| Report date | 2026-12-24 |
 | Source under test | `include/` (9 headers) and `src/` (8 translation units) |
 | Build configuration | GCC, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -fno-exceptions -fno-rtti`, C++14, host build |
 | Test framework | GoogleTest |
@@ -13,10 +13,10 @@
 
 | Suite | Executable | Cases | Passed | Failed |
 |---|---|---|---|---|
-| SoaServiceManager, IamSecurityController, IpcBridge, RateLimiter, DdsQosPolicy, DeadSubscriberMonitor, Result types | `soa_gateway_tests` | 105 | **105** | 0 |
+| SoaServiceManager, IamSecurityController, IpcBridge, RateLimiter, DdsQosPolicy, DeadSubscriberMonitor, Result types | `soa_gateway_tests` | 107 | **107** | 0 |
 | HseAdapter against a simulated messaging unit | `soa_gateway_tests` | 14 | **14** | 0 |
 | SafetyArbitrator: degradation matrix, timeouts, emergency stop, external request, delivery of commands, range checks | `safety_arbitrator_tests` | 76 | **76** | 0 |
-| **Total** | | **195** | **195** | **0** |
+| **Total** | | **197** | **197** | **0** |
 
 The tests also pass with AddressSanitizer and UndefinedBehaviorSanitizer. CI stores the
 GoogleTest XML reports as workflow artifacts on every push.
@@ -49,11 +49,11 @@ all found.
 
 | Metric | Tool | Result |
 |---|---|---|
-| Line coverage | gcovr | **99.8 %** (1103 / 1105) |
+| Line coverage | gcovr | **99.8 %** (1105 / 1107) |
 | Function coverage | gcovr | **100 %** (119 / 119) |
-| Branch coverage | gcovr | **99.3 %** (539 / 543) |
+| Branch coverage | gcovr | **99.3 %** (541 / 545) |
 | MC/DC, decisions with several conditions | Clang 18 | **55 of 55** conditions |
-| Decisions with one condition, true and false | Clang 18 | **202 of 206** |
+| Decisions with one condition, true and false | Clang 18 | **203 of 207** |
 
 The [coverage record](coverage-record.md) gives the reason for the four open decisions and lists
 the cases that need fault injection.

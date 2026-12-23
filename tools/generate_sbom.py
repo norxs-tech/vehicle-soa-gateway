@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SBOM = os.path.join(ROOT, 'sbom', 'norxs-soa-gateway.spdx.json')
 LICENCE = 'LicenseRef-norxs-RI-1.0'
 COPYRIGHT = 'Copyright (c) 2026 norxs Technology LLC. All rights reserved.'
-URL = 'https://github.com/norxs-tech/autosar-soa-gateway'
+URL = 'https://github.com/norxs-tech/vehicle-soa-gateway'
 
 
 def read(name):

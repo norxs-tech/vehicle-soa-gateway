@@ -4,17 +4,17 @@ Gateway between a perception computer and the safety controller of a vehicle: SO
 access control, sensor health arbitration and an E2E-protected channel.
 A reference implementation by [norxs Technology LLC](https://www.norxs.com/).
 
-[![CI](https://github.com/norxs-tech/autosar-soa-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/norxs-tech/autosar-soa-gateway/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/norxs-tech/autosar-soa-gateway/actions/workflows/codeql.yml/badge.svg)](https://github.com/norxs-tech/autosar-soa-gateway/actions/workflows/codeql.yml)
+[![CI](https://github.com/norxs-tech/vehicle-soa-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/norxs-tech/vehicle-soa-gateway/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/norxs-tech/vehicle-soa-gateway/actions/workflows/codeql.yml/badge.svg)](https://github.com/norxs-tech/vehicle-soa-gateway/actions/workflows/codeql.yml)
 
 | | |
 |---|---|
-| **Version** | 2.1.2 · [Releases](https://github.com/norxs-tech/autosar-soa-gateway/releases) · [Changes](CHANGELOG.md) |
+| **Version** | 2.2.2 · [Releases](https://github.com/norxs-tech/vehicle-soa-gateway/releases) · [Changes](CHANGELOG.md) |
 | **Language** | C++14, AUTOSAR C++14 guidelines |
 | **Target** | NXP S32G: Cortex-A53 with QNX or Linux; `IpcBridge` also on the Cortex-M7 |
 | **Designed for** | ISO 26262 (ASIL D), ISO/SAE 21434, UN R155 |
 | **Compliance** | [ISO/IEC 5230](docs/compliance/openchain-iso5230.md) · [ISO/IEC 18974](docs/compliance/openchain-iso18974.md) · [NIST CSF 2.0](docs/compliance/nist-csf.md) |
-| **Part of** | [Zonal E/E reference stack](https://www.norxs.com/capability/zonal#autosar-soa-gateway), www.norxs.com |
+| **Part of** | [Zonal E/E reference stack](https://www.norxs.com/capability/zonal#vehicle-soa-gateway), www.norxs.com |
 | **Bill of materials** | [SPDX 2.3](sbom/norxs-soa-gateway.spdx.json) |
 | **License** | [norxs Reference Implementation License v1.0](LICENSE) |
 
@@ -34,9 +34,9 @@ listed under [Status and limitations](#status-and-limitations).
 
 | Check | Result (host build) |
 |-------|--------|
-| Unit tests (GoogleTest, ASan and UBSan) | **195 of 195 passed** |
+| Unit tests (GoogleTest, ASan and UBSan) | **197 of 197 passed** |
 | Line / function / branch coverage | **99.8 % / 100 % / 99.3 %** (gcovr) |
-| MC/DC | **55 of 55** conditions in decisions with several conditions; of the decisions with one condition, 202 of 206 have been true and false. The [coverage record](docs/coverage-record.md) gives the reason for the others |
+| MC/DC | **55 of 55** conditions in decisions with several conditions; of the decisions with one condition, 203 of 207 have been true and false. The [coverage record](docs/coverage-record.md) gives the reason for the others |
 | E2E Profile 5 | CRC check value 0x29B1 and the example vector of PRS_E2EProtocol |
 | cppcheck (`--enable=all`) | 0 findings |
 | GCC `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` | 0 warnings |
@@ -91,7 +91,8 @@ All symbols are in the namespace `norxs::soa`.
   validate X.509 chains.
 - The access control works per principal. Roles can be registered and are stored with a
   policy, they do not take part in the decision.
-- `DdsQosEnforcer` monitors the deadline. Reliability, latency budget and history are
+- `DdsQosEnforcer` monitors the deadline. If the clock fails, `CheckDeadlines()` reports a
+  timeout without a topic; the integrator treats every topic as late. Reliability, latency budget and history are
   stored for the DDS middleware, which has to apply them.
 - Safe-state commands are sent when the state changes. The supervisor on the Cortex-M7
   needs its own supervision of the gateway, for example a cyclic alive message.
@@ -142,14 +143,14 @@ of its origin. To check a download:
 
 ```bash
 sha256sum --check SHA256SUMS
-gh attestation verify autosar-soa-gateway-2.1.2.tar.gz --repo norxs-tech/autosar-soa-gateway
+gh attestation verify vehicle-soa-gateway-2.2.2.tar.gz --repo norxs-tech/vehicle-soa-gateway
 ```
 
 ## Support and security
 
 | Subject | Contact |
 |---|---|
-| Question, defect, proposal | [Issues](https://github.com/norxs-tech/autosar-soa-gateway/issues) |
+| Question, defect, proposal | [Issues](https://github.com/norxs-tech/vehicle-soa-gateway/issues) |
 | Vulnerability | security@norxs.com, in private. See [SECURITY.md](SECURITY.md) |
 | License, integration, work products | contact@norxs.com |
 

@@ -1009,10 +1009,46 @@ TEST(DdsQosTime, AClockSetBackIsNoMissedDeadline) {
     ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
     clock.Advance(-1000);
     EXPECT_TRUE(qos.CheckDeadlines(late).ok);
-    // A failing clock is read as time 0. The deadlines are not supervised meanwhile.
-    clock.SetFailing(true);
-    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
     EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 0U);
+}
+
+TEST(DdsQosTime, WithoutAClockNoDeadlineIsReportedAsMet) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+
+    // The topic is on time, but nobody can tell. No topic is blamed.
+    clock.SetFailing(true);
+    late = 0x7001U;
+    EXPECT_EQ(qos.CheckDeadlines(late).error, ErrorCode::kTimeout);
+    EXPECT_EQ(late, kInvalidTopicId);
+    EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 0U);
+
+    // The clock is back: the topic is still on time, and late when its time is over.
+    clock.SetFailing(false);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
+    clock.Advance(51);
+    EXPECT_EQ(qos.CheckDeadlines(late).error, ErrorCode::kTimeout);
+    EXPECT_EQ(late, 0x7001U);
+    EXPECT_EQ(qos.GetViolationCount(0x7001U).value, 1U);
+}
+
+TEST(DdsQosTime, ASampleWithoutAClockDoesNotHideALateTopic) {
+    ManualClock clock;
+    DdsQosEnforcer qos;
+    std::uint32_t late = 0U;
+    ASSERT_TRUE(qos.Init().ok);
+    ASSERT_TRUE(qos.RegisterProfile(MakeProfile(0x7001U, 50U)).ok);
+    clock.SetFailing(true);
+    ASSERT_TRUE(qos.ValidateSample(0x7001U, 8U).ok); // recorded with time 0
+    clock.SetFailing(false);
+    EXPECT_EQ(qos.CheckDeadlines(late).error, ErrorCode::kTimeout);
+    EXPECT_EQ(late, 0x7001U);
+    ASSERT_TRUE(qos.ValidateSample(0x7001U, 8U).ok);
+    EXPECT_TRUE(qos.CheckDeadlines(late).ok);
 }
 
 TEST(DdsQosTime, AnInactiveEntryIsNotSupervised) {

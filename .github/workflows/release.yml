@@ -3,12 +3,16 @@
 #
 # A tag vX.Y.Z on a commit of main that has passed CI becomes a release: source archive, bill of
 # materials, checksums, and an attestation of their origin.
+#
+# Started by hand on main ("Run workflow"), it does the same for the newest version in the change log
+# and creates the tag. A version that already has a tag is refused.
 
 name: Release
 
 on:
   push:
     tags: [ 'v*' ]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,9 +39,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Tag of the release
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::A release is started on main, not on $GITHUB_REF_NAME."
+              exit 1
+            fi
+            version=$(sed -nE '/^## \[[0-9]+\.[0-9]+\.[0-9]+\]/{s/^## \[([0-9.]+)\].*/\1/p;q}' CHANGELOG.md)
+            tag="v${version:?no version in CHANGELOG.md}"
+            if git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
+              echo "::error::$tag exists already. A new release needs a new version."
+              exit 1
+            fi
+          fi
+          echo "$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
       - name: Tag, project version and change log agree
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           grep -qE "VERSION +${version//./\\.}( |\$)" CMakeLists.txt
           grep -qF "## [${version}]" CHANGELOG.md
           git merge-base --is-ancestor HEAD origin/main
@@ -51,7 +74,7 @@ jobs:
 
       - name: Archive, bill of materials, checksums
         run: |
-          name="${GITHUB_REPOSITORY#*/}-${GITHUB_REF_NAME#v}"
+          name="${GITHUB_REPOSITORY#*/}-${TAG#v}"
           echo "NAME=$name" >> "$GITHUB_ENV"
           mkdir dist
           git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
@@ -74,7 +97,7 @@ jobs:
 
       - name: Publish
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           awk -v head="## [$version]" 'index($0, "## [") == 1 { on = (index($0, head) == 1); next }
                                        on && $0 != "---"' CHANGELOG.md > notes.md
           {
@@ -86,5 +109,10 @@ jobs:
             echo "gh attestation verify $NAME.tar.gz --repo $GITHUB_REPOSITORY"
             echo '```'
           } >> notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            commit=(--verify-tag)
+          else
+            commit=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" "${commit[@]}" \
             --title "${GITHUB_REPOSITORY#*/} $version" --notes-file notes.md

@@ -5,13 +5,15 @@ implementation. Please read this guide carefully before submitting any changes.
 
 ## License Agreement
 
-By submitting a pull request, you agree that your contribution is made under
-the **norxs Reference Implementation License v1.0** (see `LICENSE`) and that
-you grant norxs Technology LLC a perpetual, irrevocable, royalty-free license
-to use, modify, and redistribute your contribution as part of this project.
+By submitting a pull request, you agree to two licenses for your contribution:
 
-If your employer holds rights to the code you produce, you must ensure you
-have authorization to contribute before submitting.
+1. Everybody receives it under the **norxs Reference Implementation License v1.0** (see `LICENSE`).
+2. norxs Technology LLC receives a perpetual, worldwide, irrevocable, royalty-free license to use,
+   modify, sublicense and distribute it under other terms as well, including those of a commercial
+   license.
+
+You keep the copyright. Submit your own work only. If your employer holds rights to the code you
+write, you need its permission first.
 
 ## Coding Standards (Mandatory)
 
@@ -140,7 +142,7 @@ Coverage report is generated at `build/coverage_html/index.html`.
 
 ## Issue Reporting
 
-The forms under [Issues](https://github.com/norxs-tech/autosar-soa-gateway/issues) ask for what
+The forms under [Issues](https://github.com/norxs-tech/vehicle-soa-gateway/issues) ask for what
 we need to reproduce a defect or to judge a proposal.
 
 Please do not report a vulnerability there. [`SECURITY.md`](SECURITY.md) describes the private

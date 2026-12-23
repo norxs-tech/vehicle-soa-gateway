@@ -2,7 +2,7 @@
 
 **Scope of program:** norxs Technology LLC, all public repositories under the
 `norxs-tech` GitHub organization, including this repository
-(`autosar-soa-gateway`).
+(`vehicle-soa-gateway`).
 
 ISO/IEC 5230 defines the key requirements of a quality **open source license
 compliance program**. This document maps each specification section to the
