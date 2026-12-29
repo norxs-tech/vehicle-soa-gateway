@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: LicenseRef-norxs-RI-1.0
+# (c) 2026 norxs Technology LLC. All rights reserved.
+
+# The actions of the workflows are pinned to a commit; this keeps the pins current.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

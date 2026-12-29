@@ -1,0 +1,374 @@
+# SPDX-License-Identifier: LicenseRef-norxs-RI-1.0
+# (c) 2026 norxs Technology LLC. All rights reserved.
+
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ============================================================================
+  # Job 1: Static Analysis (cppcheck)
+  # ============================================================================
+  static-analysis:
+    name: Static Analysis (cppcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install cppcheck
+        run: .github/apt-install.sh cppcheck
+
+      - name: Run cppcheck (any finding fails the job)
+        run: |
+          cppcheck \
+            --enable=all \
+            --std=c++14 \
+            --language=c++ \
+            --suppress=missingIncludeSystem \
+            --suppress=unusedFunction \
+            --suppress=checkersReport \
+            --inline-suppr \
+            --error-exitcode=1 \
+            -I include \
+            include/ src/
+
+  # ============================================================================
+  # Job 2: Unit Tests with GCC and coverage gate
+  # ============================================================================
+  build-and-test-gcc:
+    name: Unit Tests (GCC, coverage gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh g++ cmake ninja-build libgtest-dev gcovr
+
+      - name: Configure (tests + coverage)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS=-Werror \
+            -DBUILD_TESTS=ON \
+            -DENABLE_COVERAGE=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run the tests
+        run: |
+          cd build
+          ./soa_gateway_tests --gtest_output=xml:test_results_core.xml
+          ./safety_arbitrator_tests --gtest_output=xml:test_results_arbitrator.xml
+
+      - name: Coverage report (gate at 90 % of lines)
+        run: |
+          gcovr --root . \
+            --filter 'src/' --filter 'include/' \
+            --exclude-unreachable-branches \
+            --print-summary \
+            --fail-under-line 90 \
+            --html-details build/coverage.html \
+            build
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-gcc
+          path: build/test_results_*.xml
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: build/coverage*
+
+  # ============================================================================
+  # Job 3: Unit Tests with Clang, AddressSanitizer and UndefinedBehaviorSanitizer
+  # ============================================================================
+  build-and-test-clang:
+    name: Unit Tests (Clang, ASan + UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh clang cmake ninja-build libgtest-dev
+
+      - name: Configure
+        run: |
+          cmake -B build-clang -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize=vptr -fno-sanitize-recover=all -fno-omit-frame-pointer" \
+            -DBUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-clang --parallel
+
+      - name: Run the tests
+        run: |
+          cd build-clang
+          ./soa_gateway_tests
+          ./safety_arbitrator_tests
+          ./concurrency_tests
+
+  # ============================================================================
+  # Data races between the threads of docs/architecture.md, section 5
+  # ============================================================================
+  threads:
+    name: Threads (ThreadSanitizer, ${{ matrix.cpu }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86_64
+            runner: ubuntu-24.04
+          - cpu: aarch64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh --no-install-recommends cmake ninja-build clang-18 libclang-rt-18-dev libgtest-dev
+
+      - name: Build
+        env:
+          CXX: clang++-18
+          CXXFLAGS: -fsanitize=thread -fno-omit-frame-pointer
+        run: |
+          cmake -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTS=ON
+          cmake --build build-tsan --target concurrency_tests
+
+      # The memory of IpcBridge is accessed through volatile and fences, which ThreadSanitizer
+      # does not follow. Its test runs in the other jobs.
+      - name: No data race
+        run: |
+          setarch "$(uname -m)" --addr-no-randomize \
+            ./build-tsan/concurrency_tests '--gtest_filter=-IpcBridgeThreads.*' --gtest_repeat=5
+
+  # ============================================================================
+  # Optimized build and tests on x86_64 and aarch64, as in the release
+  # ============================================================================
+  release-build:
+    name: Release Build and Test (${{ matrix.cpu }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cpu: x86_64
+            runner: ubuntu-24.04
+            flags: ''
+          - cpu: aarch64
+            runner: ubuntu-24.04-arm
+            flags: -mcpu=cortex-a53
+    env:
+      CXX: g++-13
+      CXXFLAGS: ${{ matrix.flags }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh --no-install-recommends cmake ninja-build g++-13 libgtest-dev
+
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+          cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 120 --output-junit "$PWD/results.xml"
+
+      - name: Result in the format of the release
+        run: |
+          python3 tools/in_toto_result.py results.xml result.json \
+            "compiler=$($CXX --version | head -n 1)" "flags=$CXXFLAGS"
+
+  # ============================================================================
+  # MC/DC of the unit tests
+  # ============================================================================
+  mcdc:
+    name: MC/DC (Clang 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh cmake ninja-build clang-18 llvm-18 libclang-rt-18-dev libgtest-dev
+
+      - name: Every condition decides an outcome alone, or is listed with its reason
+        run: python3 tools/check_mcdc.py
+
+  # ============================================================================
+  # Fuzzing: from the sensor-health message to the command for the Cortex-M7
+  # ============================================================================
+  fuzzing:
+    name: Fuzzing (libFuzzer, 120 s)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh --no-install-recommends cmake ninja-build clang-18 libclang-rt-18-dev
+
+      - name: Fuzz the safety path
+        env:
+          CXX: clang++-18
+        run: |
+          cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_FUZZING=ON
+          cmake --build build-fuzz --target fuzz_safety_path
+          mkdir -p corpus
+          ./build-fuzz/fuzz_safety_path -max_total_time=120 -max_len=1024 -print_final_stats=1 corpus
+
+  # ============================================================================
+  # Job 4: IPC module for the Cortex-M7 (GNU Arm Embedded)
+  # ============================================================================
+  build-m7:
+    name: IPC Module for Cortex-M7 (arm-none-eabi)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the cross toolchain
+        run: .github/apt-install.sh cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+
+      - name: Build
+        run: |
+          cmake -B build-m7 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchain-S32G-M7.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=OFF
+          cmake --build build-m7
+
+      - name: Size
+        run: find build-m7 -name '*.a' -exec arm-none-eabi-size -t {} +
+
+  # ============================================================================
+  # Job 5: Pattern scan (no heap, no exceptions), file headers
+  # ============================================================================
+  compliance-scan:
+    name: AUTOSAR Compliance Pattern Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: No heap, exceptions, mutexes or dynamic containers
+        run: |
+          bad=0
+          for f in include/*.hpp src/*.cpp; do
+            if gcc -fpreprocessed -dD -E -P -x c++ "$f" 2>/dev/null |
+                 grep -nE '\b(new|malloc|calloc|realloc|free|throw|try|catch)\b|std::(vector|string|map|list|deque|function|unique_ptr|shared_ptr|make_unique|make_shared|mutex|lock_guard|unique_lock|thread)\b'; then
+              echo "forbidden construct: $f"; bad=1
+            fi
+          done
+          exit $bad
+
+      - name: Verify Doxygen headers present
+        run: |
+          FAIL=0
+          for f in include/*.hpp src/*.cpp tests/*.cpp; do
+            for tag in "SPDX-License-Identifier: LicenseRef-norxs-RI-1.0" "@file" "@brief" "@author" "@copyright" "@standards"; do
+              if ! grep -q "$tag" "$f"; then
+                echo "Missing $tag in $f"
+                FAIL=1
+              fi
+            done
+          done
+          if [ "$FAIL" -eq 0 ]; then echo "All Doxygen headers complete."; fi
+          if [ "$FAIL" -ne 0 ]; then exit 1; fi
+
+      - name: Verify include guards
+        run: |
+          FAIL=0
+          for f in include/*.hpp; do
+            if ! grep -q "#ifndef NORXS_SOA_" "$f"; then
+              echo "Missing include guard in $f"
+              FAIL=1
+            fi
+          done
+          if [ "$FAIL" -eq 0 ]; then echo "All include guards present."; fi
+          if [ "$FAIL" -ne 0 ]; then exit 1; fi
+
+  # ============================================================================
+  # Job 6: Supply chain & compliance artifacts (ISO 5230 / ISO 18974)
+  # ============================================================================
+  supply-chain:
+    name: Supply Chain (SBOM · NOTICE · SECURITY)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify compliance artifacts exist
+        run: |
+          for f in LICENSE NOTICE SECURITY.md sbom/norxs-soa-gateway.spdx.json \
+                   docs/compliance/openchain-iso5230.md \
+                   docs/compliance/openchain-iso18974.md \
+                   docs/compliance/nist-csf.md; do
+            if [ ! -f "$f" ]; then echo "Missing $f"; exit 1; fi
+          done
+          echo "All compliance artifacts present."
+
+      - name: Validate SBOM is well-formed SPDX JSON
+        run: |
+          python3 - << 'PY'
+          import json, sys
+          d = json.load(open("sbom/norxs-soa-gateway.spdx.json"))
+          assert d["spdxVersion"].startswith("SPDX-2."), "Not SPDX 2.x"
+          assert d["packages"], "No packages in SBOM"
+          print(f"SPDX OK: {d['name']} with {len(d.get('files', []))} files, "
+                f"{len(d['packages'])} packages")
+          PY
+
+      - name: Verify SBOM matches the source tree (version, file list, checksums)
+        run: python3 tools/generate_sbom.py --check
+
+      - name: Scan for foreign copyright in production code (ISO 5230 §3.3.2)
+        run: |
+          # Production code must contain only norxs-owned code.
+          HITS=$(grep -rliE "copyright" include/ src/ | \
+                 xargs grep -liE "copyright[^\n]*" | \
+                 xargs grep -LiE "copyright.*norxs" || true)
+          if [ -n "$HITS" ]; then
+            echo "Non-norxs copyright found in:"; echo "$HITS"; exit 1
+          fi
+          echo "No foreign copyright notices in production code."

@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: LicenseRef-norxs-RI-1.0
+# (c) 2026 norxs Technology LLC. All rights reserved.
+#
+# A tag vX.Y.Z on a commit of main that has passed CI becomes a release: source archive, bill of
+# materials, results of the tests, checksums, and signed attestations of the origin and of the tests.
+#
+# The tests of a release run on its archive, on x86_64 and on aarch64, without access to the
+# repository. Only the last job may sign and publish. It runs no code of the project.
+#
+# Started by hand on main ("Run workflow"), it does the same for the newest version in the change log
+# and creates the tag. A version that already has a tag is refused.
+
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  archive:
+    name: Source archive, bill of materials, checksums
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      checksums: ${{ steps.files.outputs.checksums }}
+      name: ${{ steps.files.outputs.name }}
+      tag: ${{ steps.tag.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag of the release
+        id: tag
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::A release is started on main, not on $GITHUB_REF_NAME."
+              exit 1
+            fi
+            version=$(sed -nE '/^## \[[0-9]+\.[0-9]+\.[0-9]+\]/{s/^## \[([0-9.]+)\].*/\1/p;q}' CHANGELOG.md)
+            tag="v${version:?no version in CHANGELOG.md}"
+            if git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
+              echo "::error::$tag exists already. A new release needs a new version."
+              exit 1
+            fi
+          fi
+          echo "$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Tag, project version and change log agree
+        run: |
+          version="${TAG#v}"
+          grep -qE "VERSION +${version//./\\.}( |\$)" CMakeLists.txt
+          grep -qF "## [${version}]" CHANGELOG.md
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: CI has passed for this commit
+        run: |
+          result=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+                     --commit "$(git rev-parse HEAD)" --json conclusion --jq '.[0].conclusion')
+          echo "CI: ${result:-no run}"
+          test "$result" = success
+
+      - name: Archive, bill of materials, checksums
+        id: files
+        run: |
+          version="${TAG#v}"
+          name="${GITHUB_REPOSITORY#*/}-$version"
+          mkdir dist
+          git archive --format=tar.gz --prefix="$name/" -o "dist/$name.tar.gz" HEAD
+          cp sbom/*.spdx.json "dist/$name.spdx.json"
+          (cd dist && sha256sum "$name.tar.gz" "$name.spdx.json" > SHA256SUMS)
+          cat dist/SHA256SUMS
+          awk -v head="## [$version]" 'index($0, "## [") == 1 { on = (index($0, head) == 1); next }
+                                       on && $0 != "---"' CHANGELOG.md > notes.md
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "checksums=$(sha256sum dist/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Files for the other jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files
+          path: |
+            dist
+            notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Tests of the archive (${{ matrix.cpu }})
+    needs: archive
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: {}
+    strategy:
+      matrix:
+        include:
+          - cpu: x86_64
+            runner: ubuntu-24.04
+            flags: ''
+          - cpu: aarch64
+            runner: ubuntu-24.04-arm
+            flags: -mcpu=cortex-a53
+    env:
+      CHECKSUMS: ${{ needs.archive.outputs.checksums }}
+      CPU: ${{ matrix.cpu }}
+      NAME: ${{ needs.archive.outputs.name }}
+      CXX: g++-13
+      CXXFLAGS: ${{ matrix.flags }}
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Files of the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files
+
+      - name: Check and unpack
+        working-directory: .
+        run: |
+          cd dist
+          echo "$CHECKSUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+          mkdir ../source
+          tar -xzf "$NAME.tar.gz" -C ../source --strip-components=1
+
+      - name: Install dependencies
+        run: .github/apt-install.sh --no-install-recommends cmake ninja-build g++-13 libgtest-dev
+
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+          cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 120 --output-junit "$PWD/results.xml"
+
+      - name: Result
+        run: |
+          python3 tools/in_toto_result.py results.xml "../$NAME.tests-$CPU.json" \
+            "compiler=$($CXX --version | head -n 1)" "flags=$CXXFLAGS"
+
+      - name: Result for the last job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.cpu }}
+          path: ${{ env.NAME }}.tests-${{ matrix.cpu }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Attestations and release
+    needs: [ archive, test ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      CHECKSUMS: ${{ needs.archive.outputs.checksums }}
+      GH_TOKEN: ${{ github.token }}
+      NAME: ${{ needs.archive.outputs.name }}
+      TAG: ${{ needs.archive.outputs.tag }}
+    steps:
+      - name: Files of the release and results of the tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+
+      - name: The files are unchanged and every test has passed
+        run: |
+          mv "$NAME".tests-*.json dist/
+          cd dist
+          echo "$CHECKSUMS  SHA256SUMS" | sha256sum --check
+          sha256sum --check SHA256SUMS
+          for cpu in x86_64 aarch64; do
+            jq --exit-status --arg commit "$GITHUB_SHA" --arg cpu "$cpu" \
+              '.result == "PASSED" and (.passedTests | length > 0)
+               and .configuration[0].digest.gitCommit == $commit
+               and .configuration[0].annotations.cpu == $cpu' "$NAME.tests-$cpu.json"
+          done
+          sha256sum "$NAME".tests-*.json >> SHA256SUMS
+
+      - name: Attest the origin
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.json
+
+      - name: Attest the bill of materials
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ env.NAME }}.tar.gz
+          sbom-path: dist/${{ env.NAME }}.spdx.json
+
+      - name: Attest the tests on x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ env.NAME }}.tar.gz
+          predicate-type: https://in-toto.io/attestation/test-result/v0.1
+          predicate-path: dist/${{ env.NAME }}.tests-x86_64.json
+
+      - name: Attest the tests on aarch64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ env.NAME }}.tar.gz
+          predicate-type: https://in-toto.io/attestation/test-result/v0.1
+          predicate-path: dist/${{ env.NAME }}.tests-aarch64.json
+
+      - name: Publish
+        run: |
+          {
+            echo
+            echo "### Tests of the source archive"
+            echo
+            echo "| OS | CPU | Tests passed |"
+            echo "|---|---|---|"
+            for cpu in x86_64 aarch64; do
+              echo "| Linux | $cpu | $(jq '.passedTests | length' "dist/$NAME.tests-$cpu.json") |"
+            done
+            echo
+            echo "The files \`$NAME.tests-*.json\` name every test and the machine."
+            echo
+            echo "### Verify the files"
+            echo
+            echo '```bash'
+            echo "sha256sum --check SHA256SUMS"
+            echo "gh attestation verify $NAME.tar.gz --repo $GITHUB_REPOSITORY"
+            echo "gh attestation verify $NAME.tar.gz --repo $GITHUB_REPOSITORY \\"
+            echo "  --predicate-type https://in-toto.io/attestation/test-result/v0.1"
+            echo '```'
+          } >> notes.md
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            commit=(--verify-tag)
+          else
+            commit=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" "${commit[@]}" \
+            --title "${GITHUB_REPOSITORY#*/} ${TAG#v}" --notes-file notes.md
